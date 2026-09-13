@@ -20,6 +20,10 @@ import {
   validateCoachingCheckIn,
   validateCoachingProfile,
 } from "../coaching/goals";
+import {
+  WeeklyCoachingMetricsV1,
+  calculateWeeklyCoachingMetrics,
+} from "../coaching/metrics";
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let initializePromise: Promise<void> | null = null;
@@ -1032,6 +1036,14 @@ export async function saveCoachingCheckIn(
       validation.value,
     );
   });
+}
+
+export async function getWeeklyCoachingMetrics(
+  at = new Date(),
+): Promise<WeeklyCoachingMetricsV1 | null> {
+  const profile = await getCurrentCoachingProfile();
+  if (!profile) return null;
+  return calculateWeeklyCoachingMetrics(await listHistory(), profile, at);
 }
 
 export async function mergeRemoteData(bundle: {
