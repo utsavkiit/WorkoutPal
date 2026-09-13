@@ -860,7 +860,7 @@ async function enqueueWorkout(id: string) {
 export async function getOutbox() {
   const db = await database();
   return db.getAllAsync<OutboxRow>(
-    "SELECT * FROM outbox ORDER BY created_at LIMIT 50",
+    "SELECT * FROM outbox ORDER BY created_at, rowid LIMIT 50",
   );
 }
 export async function completeOutbox(id: string) {
@@ -1039,6 +1039,8 @@ export async function mergeRemoteData(bundle: {
   routines: any[];
   workouts: any[];
   preference: any | null;
+  coachingProfiles: any[];
+  coachingCheckIns: any[];
 }) {
   const db = await database();
   await db.withTransactionAsync(async () => {
@@ -1140,6 +1142,24 @@ export async function mergeRemoteData(bundle: {
         p.rest_seconds,
         p.updated_at,
         p.updated_at,
+      );
+    }
+    for (const row of bundle.coachingProfiles) {
+      const validation = validateCoachingProfile(row.payload);
+      if (!validation.ok) throw new Error(`Remote coaching profile is invalid: ${validation.errors.join(' ')}`);
+      const profile = validation.value;
+      await db.runAsync(
+        'INSERT OR IGNORE INTO coaching_profiles (revision_id,profile_id,revision,owner_id,payload,effective_at,updated_at) VALUES (?,?,?,?,?,?,?)',
+        `${profile.id}:${profile.revision}`, profile.id, profile.revision, row.owner_id, JSON.stringify(profile), profile.effectiveAt, profile.updatedAt,
+      );
+    }
+    for (const row of bundle.coachingCheckIns) {
+      const validation = validateCoachingCheckIn(row.payload);
+      if (!validation.ok) throw new Error(`Remote coaching check-in is invalid: ${validation.errors.join(' ')}`);
+      const checkIn = validation.value;
+      await db.runAsync(
+        'INSERT INTO coaching_check_ins (id,owner_id,profile_id,profile_revision,payload,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,payload=excluded.payload,updated_at=excluded.updated_at WHERE excluded.updated_at > coaching_check_ins.updated_at',
+        checkIn.id, row.owner_id, checkIn.profileId, checkIn.profileRevision, JSON.stringify(checkIn), checkIn.createdAt, checkIn.updatedAt,
       );
     }
   });
