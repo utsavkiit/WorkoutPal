@@ -14,14 +14,20 @@ import * as Network from "expo-network";
 import { Session } from "@supabase/supabase-js";
 import {
   getActiveWorkout,
+  getCurrentCoachingProfile,
   getPreferences,
+  hasDeliveredCoachReviewNotification,
   initializeDatabase,
+  listCoachReviews,
+  markCoachReviewNotificationDelivered,
+  scheduleWeeklyCoachReview,
 } from "../data/database";
 import { currentSession, handleAuthUrl, supabase } from "../data/supabase";
 import { pushPending } from "../data/sync";
 import { SyncStatus, UserPreferences, WorkoutSession } from "../types";
 import {
   cancelRestNotification,
+  notifyCoachReviewReady,
   startRestNotification,
 } from "../services/timer";
 
@@ -72,6 +78,17 @@ export function AppProvider({ children }: PropsWithChildren) {
       setSyncStatus("syncing");
       setSyncStatus(await pushPending(session));
       await load();
+      const profile = await getCurrentCoachingProfile();
+      if (profile?.weeklyReview.notificationEnabled) {
+        const latest = (await listCoachReviews())[0]?.record;
+        if (
+          latest &&
+          !(await hasDeliveredCoachReviewNotification(latest.id)) &&
+          (await notifyCoachReviewReady(latest.id))
+        ) {
+          await markCoachReviewNotificationDelivered(latest.id);
+        }
+      }
       setRevision((value) => value + 1);
     })();
     syncPromise.current = run;
@@ -96,9 +113,18 @@ export function AppProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (ready) load();
   }, [ready, revision, load]);
-  useEffect(() => {
-    if (ready && session) syncNow();
+  const runCoachCycle = useCallback(async () => {
+    if (!ready) return;
+    const decision = await scheduleWeeklyCoachReview().catch((error) => {
+      console.warn("[coach] weekly schedule failed:", error);
+      return null;
+    });
+    if (decision?.shouldRequest) setRevision((value) => value + 1);
+    if (session) await syncNow();
   }, [ready, session, syncNow]);
+  useEffect(() => {
+    if (ready) runCoachCycle();
+  }, [ready, runCoachCycle]);
   useEffect(() => {
     const auth = supabase?.auth.onAuthStateChange((_event, next) =>
       setSession((current) =>
@@ -119,7 +145,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     const state = AppState.addEventListener(
       "change",
-      (next) => next === "active" && syncNow(),
+      (next) => next === "active" && runCoachCycle(),
     );
     const network = Network.addNetworkStateListener((next) => {
       if (next.isConnected) syncNow();
@@ -128,7 +154,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       state.remove();
       network.remove();
     };
-  }, [syncNow]);
+  }, [runCoachCycle, syncNow]);
   const startTimer = useCallback(async () => {
     const end = Date.now() + preferences.restSeconds * 1000;
     setTimerEnd(end);
