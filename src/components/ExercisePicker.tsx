@@ -161,6 +161,7 @@ export function ExercisePicker({
         ) : (
           <>
             <TextInput
+              testID="exercise-search"
               accessibilityLabel="Search exercises"
               value={search}
               onChangeText={setSearch}
@@ -197,13 +198,14 @@ export function ExercisePicker({
               ))}
             </ScrollView>
             <FlatList
+              keyboardShouldPersistTaps="handled"
               data={items}
               keyExtractor={(i) => i.id}
               contentContainerStyle={{ paddingBottom: 24 }}
               renderItem={({ item }) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Select ${item.name}`}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select ${item.name}`}
                   onPress={() => onSelect(item)}
                   style={[styles.item, { borderBottomColor: t.border }]}
                 >

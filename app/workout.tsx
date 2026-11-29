@@ -371,6 +371,7 @@ export default function ActiveWorkout() {
             </Text>
           </View>
           <Pressable
+            testID="finish-workout"
             accessibilityRole="button"
             accessibilityLabel="Finish workout"
             onPress={finish}

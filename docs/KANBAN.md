@@ -12,11 +12,11 @@ Updated: November 29, 2026. Single-agent queue. Baseline review was code-only, n
 
 ## Handoff
 
-- Current: WP-034 is complete. Six independent XCUITests cover deterministic local Simulator workflows for navigation, settings persistence, routine lifecycle, workout validation/controls/discard, relaunch recovery, completion/history edit/delete, and custom bodyweight logging.
-- Decisions: Simulator-only is the current scope; physical-iPhone execution is explicitly deferred until later. XCUITest is authoritative, stable React Native `testID`s are selectors, and deterministic scripts decide pass/fail. AI receives compact failure evidence rather than full logs. The runner defaults to an iPhone 16 Simulator and uses an arm64-only reusable Derived Data cache to control build time, disk use, and repeated-run cost.
-- Validation: The complete Release suite passed 6/6 with zero failures on iPhone 16 Simulator / iOS 18.6. Result: `/private/tmp/workoutpal-ui-tests.X3gAQG/WorkoutPal.xcresult`. `npm run typecheck`, 7/7 unit tests, iOS export, runner syntax, and `git diff --check` pass.
+- Current: WP-034 implementation and reconciliation with the software-factory changes from PR #1 are complete. Six independent XCUITests cover deterministic local Simulator workflows for navigation, settings persistence, routine lifecycle, workout validation/controls/discard, relaunch recovery, completion/history edit/delete, and custom bodyweight logging. The two required Detox persistence journeys also pass on the reconciled branch.
+- Decisions: Simulator-only is the current scope; physical-iPhone execution is explicitly deferred until later. XCUITest is authoritative for the expanded suite, while the existing Detox journeys and hosted `Quality`/`iOS UI` jobs remain required merge gates. Stable React Native `testID`s are selectors, and AI receives compact failure evidence rather than full logs.
+- Validation: The complete XCUITest Release suite passed 6/6 with zero failures on iPhone 16 Simulator / iOS 18.6. Result: `/private/tmp/workoutpal-ui-tests.X3gAQG/WorkoutPal.xcresult`. `npm run verify:worktree`, `npm run typecheck`, 7/7 unit tests, iOS export, Detox Release build, both Detox persistence/relaunch journeys, runner syntax, and diff checks pass. Hosted PR checks are pending.
 - Existing blockers: None for WP-034. WP-009, WP-010, and WP-031 still await their listed on-device checks.
-- Exact next action: Keep physical-device execution in deferred QA-004. If prioritized separately, add Simulator UX timing budgets before the physical smoothness/profile pass.
+- Exact next action: Commit and push the reconciled branch, open the PR, enable squash auto-merge, and wait for required `Quality` and `iOS UI` checks. Keep physical-device execution in deferred QA-004.
 
 ## Ready
 
@@ -77,6 +77,7 @@ Ordered by feature priority; dependencies constrain eligibility.
 
 - **WP-033 UI automation foundation:** Simulator-first XCUITest target, stable selectors, isolated app data, reusable runner, and layered strategy delivered. Typecheck, 7/7 unit tests, iOS export, and iPhone 16 Simulator smoke test pass; evidence: `/private/tmp/workoutpal-ui-tests.dm9o1w/WorkoutPal.xcresult`.
 - **WP-034 Simulator regression suite:** Six independent local workflows cover navigation, settings, routine lifecycle, workout controls/discard, relaunch recovery, set/timer logging, history edit persistence/deletion, and custom bodyweight logging. Complete iPhone 16 Simulator / iOS 18.6 Release run passed 6/6; typecheck, 7/7 unit tests, iOS export, and diff checks pass. Evidence: `/private/tmp/workoutpal-ui-tests.X3gAQG/WorkoutPal.xcresult`.
+- **OPS-002 Software factory:** Feature work now uses isolated linked worktrees and completes regression coverage, local validation, commit, push, PR, required hosted `Quality`/`iOS UI` checks, and green-only automatic merge. Protected `main` enforces the gate; applicable physical-iPhone and authenticated-Supabase checks remain explicit blockers. PR #1.
 
 ## Code entry points
 
