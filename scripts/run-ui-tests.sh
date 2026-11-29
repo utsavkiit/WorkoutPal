@@ -25,7 +25,7 @@ LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 xcodebuild test \
   -destination "$destination" \
   -derivedDataPath "$derived_data" \
   -resultBundlePath "$result_bundle" \
-  -only-testing:WorkoutPalUITests \
+  -only-testing:WorkoutPalUITests/WorkoutPalUITests \
   WORKOUTPAL_APP_BUNDLE_IDENTIFIER=com.utsavmehta.workoutpal.uitesting \
   COMPILER_INDEX_STORE_ENABLE=NO \
   ONLY_ACTIVE_ARCH=YES \

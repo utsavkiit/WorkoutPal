@@ -15,7 +15,8 @@
     "e2e:build:ios": "detox build --configuration ios.sim.release",
     "e2e:ios": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 detox test --configuration ios.sim.release",
     "e2e:ios:all": "npm run e2e:build:ios && npm run e2e:ios",
-    "e2e:setup:ios": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 detox build-framework-cache"
+    "e2e:setup:ios": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 detox build-framework-cache",
+    "ui:performance:ios": "scripts/run-ui-performance-tests.sh"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

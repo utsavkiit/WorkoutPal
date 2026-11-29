@@ -10,8 +10,9 @@ Use deterministic tests for pass/fail decisions and use an AI agent only to orch
 2. `npm test` covers fast domain behavior. SQLite integration coverage should grow alongside persistence features.
 3. Supabase SQL and app-level sync tests cover the durable outbox, merges, deletes, and RLS ownership boundaries.
 4. XCUITest on an iOS Simulator covers repeatable navigation and workout flows.
-5. The same critical XCUITest cases run on a connected physical iPhone for launch, keyboard, backgrounding, notifications, and real-device behavior.
-6. Manual release checks remain for subjective VoiceOver quality, large text, touch comfort, and true network transitions.
+5. A separate repeated-sample XCUITest suite guards Simulator launch and tap-to-visible-result latency.
+6. The same critical XCUITest cases run on a connected physical iPhone for launch, keyboard, backgrounding, notifications, and real-device behavior.
+7. Manual release checks remain for subjective VoiceOver quality, large text, touch comfort, and true network transitions.
 
 ## Orchestration
 
@@ -55,9 +56,33 @@ Each of the six tests starts with clean isolated SQLite state unless it is inten
 
 The runner prints a compact summary from the `.xcresult` bundle after every run. On a failure, inspect only the failing assertion, its UI hierarchy/screenshot, and the relevant short log excerpt before expanding to the full result bundle.
 
+## Simulator performance suite
+
+Run the performance-regression layer separately from functional correctness:
+
+```bash
+npm run ui:performance:ios
+```
+
+`scripts/run-ui-performance-tests.sh` uses the same isolated Release test app, stores build products in `/private/tmp/WorkoutPalUIPerformanceDerivedData`, and writes a temporary `.xcresult`. Set `UI_PERF_DERIVED_DATA` or `UI_PERF_RESULTS_DIR` to override those locations.
+
+Each scenario starts from controlled state, runs three times, records its samples as a JSON attachment and `[UI-PERF]` log line, then checks both the median and the worst sample against explicit budgets. The current scenarios cover:
+
+1. Process launch to a usable Workout screen.
+2. Workout-to-Routines tab transition.
+3. Starting an empty workout.
+4. Opening the exercise picker.
+5. Exercise search to a visible matching result.
+6. Completing a set to a visible rest timer.
+7. Finishing a workout to visible History.
+8. Relaunching to recovered active-workout state.
+9. Saving a History edit to the updated visible title.
+
+These timings include XCUITest's tap or typing synthesis and the app's visible update. Preparation is outside the measured interval. Treat the budgets as regression guards on the pinned Simulator/Xcode environment, not as claims about physical-iPhone frame rate or absolute production performance. Tighten budgets only after collecting a stable baseline; investigate a sustained regression rather than accepting a single noisy run.
+
 ## Deliberate exclusions
 
 - Supabase authentication, cloud sync, conflict/merge behavior, and RLS require a separate suite with disposable accounts.
 - Notification delivery, background timing accuracy, and physical-device performance remain in the deferred connected-iPhone layer.
 - Absolute frame rate, CPU/GPU behavior, haptics, VoiceOver quality, large-text layout, touch comfort, and subjective polish still require Instruments or human acceptance on a physical iPhone.
-- Simulator timing budgets for launch and tap-to-visible-update are a future performance-regression layer; the current suite verifies correctness and uses waits that are not performance assertions.
+- Simulator timing budgets catch relative launch and interaction regressions, but they do not replace physical-device profiling for dropped frames, thermal behavior, or real hardware latency.

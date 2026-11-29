@@ -43,10 +43,11 @@ npm test
 npx expo export --platform ios
 npm run e2e:build:ios
 npm run e2e:ios
+npm run ui:performance:ios
 git diff --check
 ```
 
-The complete Detox suite is required even when a targeted test passed during iteration. Add a stable automated journey for the feature's success path and important failure/recovery path. See `e2e/README.md` for current coverage.
+The complete Detox suite is required even when a targeted test passed during iteration. Add a stable automated journey for the feature's success path and important failure/recovery path. Run the separate XCUITest performance suite for UI responsiveness work; it records three samples per interaction and enforces median and worst-case Simulator budgets. See `e2e/README.md` and `docs/UI_AUTOMATION.md` for current coverage.
 
 After local validation, commit and push the `codex/*` branch, open a PR to `main`, and enable squash auto-merge. GitHub's protected `main` branch currently requires the hosted `Quality` job. The hosted `iOS UI` job is temporarily disabled because its clean GitHub Mac build is too slow; the complete local Release build and Detox suite above remain mandatory before push. Do not bypass protection.
 
