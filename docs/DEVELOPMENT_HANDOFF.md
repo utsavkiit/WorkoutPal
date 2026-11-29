@@ -48,7 +48,7 @@ git diff --check
 
 The complete Detox suite is required even when a targeted test passed during iteration. Add a stable automated journey for the feature's success path and important failure/recovery path. See `e2e/README.md` for current coverage.
 
-After local validation, commit and push the `codex/*` branch, open a PR to `main`, and enable squash auto-merge. GitHub's protected `main` branch requires the hosted `Quality` and `iOS UI` jobs, so code cannot merge while typecheck, unit tests, export, or full Detox validation is red. Do not bypass protection.
+After local validation, commit and push the `codex/*` branch, open a PR to `main`, and enable squash auto-merge. GitHub's protected `main` branch currently requires the hosted `Quality` job. The hosted `iOS UI` job is temporarily disabled because its clean GitHub Mac build is too slow; the complete local Release build and Detox suite above remain mandatory before push. Do not bypass protection.
 
 Hosted CI cannot prove behavior that requires the connected iPhone, a personal authenticated session, notifications, backgrounding, or production Supabase. Run and record those checks locally whenever applicable. If one still needs the user or external access, leave the PR open and the task in Verify/Blocked rather than merging.
 

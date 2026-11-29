@@ -49,7 +49,7 @@ Required delivery sequence after local checks pass:
 
 1. Commit all intended feature files and push the `codex/*` branch.
 2. Open a PR to `main`, include the validation evidence, and enable auto-merge with squash. A feature request is standing authorization for these delivery actions; do not wait for another “commit,” “push,” “open PR,” or “merge” prompt.
-3. Wait for the repository's required `Quality` and `iOS UI` checks. Do not merge around branch protection, use an admin bypass, weaken a check, or claim that queued checks passed.
+3. Wait for the repository's required hosted `Quality` check. The hosted `iOS UI` job is temporarily disabled; the complete local Release build and Detox suite remain mandatory before push. Do not merge around branch protection, use an admin bypass, weaken the remaining check, or claim that queued checks passed.
 4. Merge only after every required local, CI, device, and Supabase check applicable to the feature is green. If anything is failing, skipped, stale, or needs user confirmation, keep the PR open and the Kanban task in Verify/Blocked.
 5. After merge, confirm `main` contains the merge, then remove the clean feature worktree and delete the merged branch. Never delete a worktree with uncommitted changes.
 
