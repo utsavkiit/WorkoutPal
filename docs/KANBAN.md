@@ -1,6 +1,6 @@
 # WorkoutPal Kanban
 
-Updated: September 11, 2026. Single-agent queue. Baseline review was code-only, not device-tested; WP-009/WP-010/WP-031 are implemented but likewise not yet device-tested. A dev build with WP-009/WP-010 was installed and launched on the physical iPhone this session; on-device results are still pending from the user.
+Updated: November 29, 2026. Single-agent queue. Baseline review was code-only, not device-tested; WP-009/WP-010/WP-031 are implemented but likewise not yet device-tested. A dev build with WP-009/WP-010 was installed and launched on the physical iPhone in an earlier session; on-device results are still pending from the user.
 
 ## Workflow
 
@@ -12,11 +12,11 @@ Updated: September 11, 2026. Single-agent queue. Baseline review was code-only, 
 
 ## Handoff
 
-- Current: None. WP-031's Supabase CLI blocker cleared this session (see below); [AI_COACHING_PRD.md](AI_COACHING_PRD.md) remains a draft only, no implementation authorized, WP-032 remains in Backlog for refinement.
-- Decisions: Versioned agent guide exposed through database briefing; WorkoutPal data is the baseline, with authorized session-available external context as optional enrichment. Reviews disclose sources/coverage; reusable external preferences require user confirmation. Existing Supabase MCP, offline UI, and user-approved routine proposals remain the direction. Access boundaries, scheduling, and external-source availability remain open. Operational note for future Supabase changes: `npx supabase migration list --linked` shows both 001 and 002 as unapplied remotely, but 001's schema is already live (it was applied out-of-band, not through tracked `db push`) — running `supabase db push` as-is would replay 001's `create table` statements and fail. Apply new SQL via `npx supabase db query --linked --file <path>` instead (same mechanism already used for `supabase/tests/rls.sql`), or repair the migration ledger first if switching to `db push`.
-- Validation: WP-031 — `npx supabase login` succeeded (the CLI had no stored token, and `projects list` without `--debug` hung rather than failing fast; `--debug` showed it actually was authenticated). Applied `supabase/migrations/002_delete_completed_workouts.sql` via `db query --file`, then fixed a bug in my own `supabase/tests/rls.sql` addition (it inserted rows for two different owners after the session had already switched to the `authenticated` role/JWT for one owner, which RLS correctly rejected; moved that fixture insert before `set local role authenticated`) and confirmed `db query --file supabase/tests/rls.sql` now prints PASS, including the completed-workout delete check. AI coaching draft: documentation and relative links reviewed, no runtime changes or tests needed.
-- Existing blockers: None. WP-009, WP-010, and WP-031 are all implemented and now sit in Verify awaiting the on-device checks listed there (WP-031's remote delete path is confirmed server-side via the RLS test, but not yet exercised from the app on the phone).
-- Exact next action: Reopen the AI coaching draft's "Decisions to revisit before implementation" with the user when returning to that thread; do not build it yet. Otherwise the next Ready task remains WP-001; inspect `src/data/database.ts` and `app/workout.tsx`.
+- Current: WP-034 is complete. Six independent XCUITests cover deterministic local Simulator workflows for navigation, settings persistence, routine lifecycle, workout validation/controls/discard, relaunch recovery, completion/history edit/delete, and custom bodyweight logging.
+- Decisions: Simulator-only is the current scope; physical-iPhone execution is explicitly deferred until later. XCUITest is authoritative, stable React Native `testID`s are selectors, and deterministic scripts decide pass/fail. AI receives compact failure evidence rather than full logs. The runner defaults to an iPhone 16 Simulator and uses an arm64-only reusable Derived Data cache to control build time, disk use, and repeated-run cost.
+- Validation: The complete Release suite passed 6/6 with zero failures on iPhone 16 Simulator / iOS 18.6. Result: `/private/tmp/workoutpal-ui-tests.X3gAQG/WorkoutPal.xcresult`. `npm run typecheck`, 7/7 unit tests, iOS export, runner syntax, and `git diff --check` pass.
+- Existing blockers: None for WP-034. WP-009, WP-010, and WP-031 still await their listed on-device checks.
+- Exact next action: Keep physical-device execution in deferred QA-004. If prioritized separately, add Simulator UX timing budgets before the physical smoothness/profile pass.
 
 ## Ready
 
@@ -71,10 +71,12 @@ Ordered by feature priority; dependencies constrain eligibility.
 - **QA-001:** Physical-iPhone offline logging, reconnect, and sync.
 - **QA-002:** Active-workout recovery and timer across backgrounding/restart.
 - **QA-003:** Larger text, VoiceOver, touch targets, and keyboard in active workouts.
+- **QA-004:** Run the isolated XCUITest suite on the connected physical iPhone after Simulator flows mature and Xcode signing is configured; explicitly deferred by the user.
 
 ## Done
 
-None.
+- **WP-033 UI automation foundation:** Simulator-first XCUITest target, stable selectors, isolated app data, reusable runner, and layered strategy delivered. Typecheck, 7/7 unit tests, iOS export, and iPhone 16 Simulator smoke test pass; evidence: `/private/tmp/workoutpal-ui-tests.dm9o1w/WorkoutPal.xcresult`.
+- **WP-034 Simulator regression suite:** Six independent local workflows cover navigation, settings, routine lifecycle, workout controls/discard, relaunch recovery, set/timer logging, history edit persistence/deletion, and custom bodyweight logging. Complete iPhone 16 Simulator / iOS 18.6 Release run passed 6/6; typecheck, 7/7 unit tests, iOS export, and diff checks pass. Evidence: `/private/tmp/workoutpal-ui-tests.X3gAQG/WorkoutPal.xcresult`.
 
 ## Code entry points
 

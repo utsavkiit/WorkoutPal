@@ -40,9 +40,10 @@ All user tables have Row Level Security enabled. Local changes are written to SQ
 npm run typecheck
 npm test
 npx expo export --platform ios
+scripts/run-ui-tests.sh
 ```
 
-Local notification behavior should be verified on a physical iPhone or development build.
+The UI test runner uses a separate app bundle identifier and database. See the [UI automation strategy](docs/UI_AUTOMATION.md) for Simulator and physical-iPhone execution. Local notification behavior should still be verified on a physical iPhone or development build.
 
 ## Connected development project
 
