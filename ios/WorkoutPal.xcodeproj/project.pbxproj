@@ -12,6 +12,7 @@
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
 		7B7922EBD6A0E87153293612 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99CCFF71C3D79FBD5A53E905 /* ExpoModulesProvider.swift */; };
 		A10000000000000000000001 /* WorkoutPalUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* WorkoutPalUITests.swift */; };
+		A20000000000000000000001 /* WorkoutPalUIPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* WorkoutPalUIPerformanceTests.swift */; };
 		AE666F4CB46ED374985F4E92 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 35271B82D2D25FFDE1F06FBA /* PrivacyInfo.xcprivacy */; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
@@ -37,6 +38,7 @@
 		99CCFF71C3D79FBD5A53E905 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-WorkoutPal/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		A10000000000000000000002 /* WorkoutPalUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutPalUITests.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* WorkoutPalUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WorkoutPalUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000002 /* WorkoutPalUIPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutPalUIPerformanceTests.swift; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = WorkoutPal/SplashScreen.storyboard; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
 		C13AB799FC5933FAEDBB3BCF /* Pods-WorkoutPal.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-WorkoutPal.debug.xcconfig"; path = "Target Support Files/Pods-WorkoutPal/Pods-WorkoutPal.debug.xcconfig"; sourceTree = "<group>"; };
@@ -139,6 +141,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000002 /* WorkoutPalUITests.swift */,
+				A20000000000000000000002 /* WorkoutPalUIPerformanceTests.swift */,
 			);
 			path = WorkoutPalUITests;
 			sourceTree = "<group>";
@@ -399,6 +402,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001 /* WorkoutPalUITests.swift in Sources */,
+				A20000000000000000000001 /* WorkoutPalUIPerformanceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
