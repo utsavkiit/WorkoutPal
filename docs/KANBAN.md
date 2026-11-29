@@ -1,6 +1,6 @@
 # WorkoutPal Kanban
 
-Updated: November 25, 2026. Single-agent queue. Baseline review was code-only, not device-tested; WP-009/WP-010/WP-031 are implemented but likewise not yet device-tested. A dev build with WP-009/WP-010 was installed and launched on the physical iPhone; on-device results are still pending from the user.
+Updated: November 29, 2026. Single-agent queue. Baseline review was code-only, not device-tested; WP-009/WP-010/WP-031 are implemented but likewise not yet device-tested. A dev build with WP-009/WP-010 was installed and launched on the physical iPhone in an earlier session; on-device results are still pending from the user.
 
 ## Workflow
 
@@ -12,11 +12,11 @@ Updated: November 25, 2026. Single-agent queue. Baseline review was code-only, n
 
 ## Handoff
 
-- Current: OPS-002 is complete in PR #1. The repository now has standing end-to-end delivery authorization, linked-worktree enforcement, reusable local gates, deterministic Release-simulator Detox coverage, a PR checklist, hosted `Quality`/`iOS UI` jobs, automatic merge enabled, and protected `main` requiring both jobs on an up-to-date PR with no force pushes, deletions, or admin bypass.
-- Decisions: Feature requests authorize the routine worktree → implementation → validation → commit → push → PR → green-only auto-merge lifecycle without repeated prompts. Physical-iPhone, authenticated-Supabase, notification, background, and accessibility checks remain explicit blockers when applicable because hosted CI cannot prove them. Direct pushes, protection bypasses, and merging around skipped/stale checks are prohibited.
-- Validation: `npm run verify:worktree`, typecheck, 7/7 unit tests, iOS export, Detox setup, clean Release-simulator build, full local Detox 2/2, and `git diff --check` pass. Hosted PR `Quality` and `iOS UI` both pass. The hosted UI gate exposed a real keyboard/tap issue in the exercise picker; `keyboardShouldPersistTaps="handled"` fixed it and both journeys then passed locally and remotely. GitHub reports automatic merge enabled and protected `main` requiring `Quality` and `iOS UI`. Device and Supabase checks are not applicable to this workflow-only change.
-- Blockers: None for OPS-002. Applicable physical-iPhone or authenticated-Supabase checks remain blockers for future feature PRs until their evidence is recorded.
-- Exact next action: Push this final Kanban update, let the required hosted jobs pass again, merge PR #1, clean up the linked worktree, then take WP-001 from Ready unless the user changes priority.
+- Current: WP-034 implementation and reconciliation with the software-factory changes from PR #1 are complete. Six independent XCUITests cover deterministic local Simulator workflows for navigation, settings persistence, routine lifecycle, workout validation/controls/discard, relaunch recovery, completion/history edit/delete, and custom bodyweight logging. The two required Detox persistence journeys also pass on the reconciled branch. PR #3 is open with auto-merge enabled.
+- Decisions: Simulator-only is the current scope; physical-iPhone execution is explicitly deferred until later. XCUITest is authoritative for the expanded suite. The hosted GitHub-Mac `iOS UI` job is temporarily disabled for speed, but the complete local Release build and Detox journeys remain mandatory before push; hosted `Quality` remains the protected merge gate. Stable React Native `testID`s are selectors, and AI receives compact failure evidence rather than full logs.
+- Validation: The complete XCUITest Release suite passed 6/6 with zero failures on iPhone 16 Simulator / iOS 18.6. Result: `/private/tmp/workoutpal-ui-tests.X3gAQG/WorkoutPal.xcresult`. `npm run verify:worktree`, `npm run typecheck`, 7/7 unit tests, iOS export, Detox Release build, both Detox persistence/relaunch journeys, runner syntax, and diff checks pass. Hosted PR checks are pending.
+- Existing blockers: None for WP-034. WP-009, WP-010, and WP-031 still await their listed on-device checks.
+- Exact next action: Push the temporary hosted-iOS suspension to PR #3, wait for the revised required `Quality` check, and confirm the automatic squash merge. Keep physical-device execution in deferred QA-004.
 
 ## Ready
 
@@ -71,10 +71,13 @@ Ordered by feature priority; dependencies constrain eligibility.
 - **QA-001:** Physical-iPhone offline logging, reconnect, and sync.
 - **QA-002:** Active-workout recovery and timer across backgrounding/restart.
 - **QA-003:** Larger text, VoiceOver, touch targets, and keyboard in active workouts.
+- **QA-004:** Run the isolated XCUITest suite on the connected physical iPhone after Simulator flows mature and Xcode signing is configured; explicitly deferred by the user.
 
 ## Done
 
-- **OPS-002 Software factory:** Feature work now uses isolated linked worktrees and completes regression coverage, local validation, commit, push, PR, required hosted `Quality`/`iOS UI` checks, and green-only automatic merge. Protected `main` enforces the gate; applicable physical-iPhone and authenticated-Supabase checks remain explicit blockers. PR #1.
+- **WP-033 UI automation foundation:** Simulator-first XCUITest target, stable selectors, isolated app data, reusable runner, and layered strategy delivered. Typecheck, 7/7 unit tests, iOS export, and iPhone 16 Simulator smoke test pass; evidence: `/private/tmp/workoutpal-ui-tests.dm9o1w/WorkoutPal.xcresult`.
+- **WP-034 Simulator regression suite:** Six independent local workflows cover navigation, settings, routine lifecycle, workout controls/discard, relaunch recovery, set/timer logging, history edit persistence/deletion, and custom bodyweight logging. Complete iPhone 16 Simulator / iOS 18.6 Release run passed 6/6; typecheck, 7/7 unit tests, iOS export, and diff checks pass. Evidence: `/private/tmp/workoutpal-ui-tests.X3gAQG/WorkoutPal.xcresult`.
+- **OPS-002 Software factory:** Feature work now uses isolated linked worktrees and completes regression coverage, local validation, commit, push, PR, required hosted checks, and green-only automatic merge. Hosted `iOS UI` is temporarily suspended for speed while local Release/Detox validation stays mandatory; protected `main` still requires `Quality`. Applicable physical-iPhone and authenticated-Supabase checks remain explicit blockers. PR #1.
 
 ## Code entry points
 

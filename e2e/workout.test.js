@@ -11,7 +11,7 @@ async function startAndLogSet() {
   await element(by.text('Start an empty workout')).tap();
   await element(by.text('Add exercise')).tap();
   await element(by.id('exercise-search')).replaceText('Barbell Bench Press');
-  await element(by.label('Add Barbell Bench Press')).tap();
+  await element(by.label('Select Barbell Bench Press')).tap();
   await visible(element(by.label('Set 1 weight')));
   await element(by.label('Set 1 weight')).replaceText('135');
   await element(by.label('Set 1 reps')).replaceText('8');
