@@ -1,6 +1,6 @@
 ## Feature outcome
 
-Describe the user-visible result and link the Kanban task.
+Describe the user-visible result and name the kanban-md board task (e.g. WP-001).
 
 ## Verification evidence
 
@@ -15,6 +15,6 @@ Describe the user-visible result and link the Kanban task.
 - [ ] Applicable physical-iPhone checks, or explicitly not applicable
 - [ ] Applicable Supabase migration/RLS/authenticated-sync checks, or explicitly not applicable
 - [ ] Final diff contains no credentials, generated build output, or unrelated changes
-- [ ] Kanban Handoff records exact results and remaining blockers
+- [ ] The board task's handoff records exact results and remaining blockers
 
 Do not merge while any applicable item is failing, skipped, stale, inferred, or waiting for user confirmation.

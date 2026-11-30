@@ -11,6 +11,8 @@ dist/
 *.orig.*
 web-build/
 
+# kanban-md board lives outside the repo (~/kanban/workoutpal); local symlink only
+/kanban
 # Native E2E build products and failure evidence
 ios/build-detox/
 artifacts/
