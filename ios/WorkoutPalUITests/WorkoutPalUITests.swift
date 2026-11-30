@@ -169,6 +169,10 @@ final class WorkoutPalUITests: XCTestCase {
     app.alerts.buttons["OK"].tap()
 
     chooseExercise("Barbell Bench Press")
+    app.buttons["Complete set"].firstMatch.tap()
+    XCTAssertTrue(app.alerts["Enter weight and reps first"].waitForExistence(timeout: 3))
+    app.alerts.buttons["OK"].tap()
+    XCTAssertTrue(app.buttons["Complete set"].firstMatch.exists)
     app.buttons["Add set to Barbell Bench Press"].tap()
     XCTAssertTrue(app.textFields["Set 4 weight"].waitForExistence(timeout: 5))
     app.buttons.matching(identifier: "Remove set").element(boundBy: 3).tap()
@@ -203,6 +207,17 @@ final class WorkoutPalUITests: XCTestCase {
     app.buttons["Resume workout"].tap()
     XCTAssertEqual(app.textFields["Set 1 weight"].value as? String, "100")
     XCTAssertEqual(app.textFields["Set 1 reps"].value as? String, "8")
+    XCTAssertTrue(app.buttons["Mark set incomplete"].firstMatch.exists)
+    app.buttons["Mark set incomplete"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Complete set"].firstMatch.waitForExistence(timeout: 1))
+
+    relaunchPreservingData()
+    app.buttons["Resume workout"].tap()
+    XCTAssertTrue(app.buttons["Complete set"].firstMatch.exists)
+    app.buttons["Complete set"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Mark set incomplete"].firstMatch.waitForExistence(timeout: 1))
+    app.tap()
+    XCTAssertTrue(app.otherElements["rest-timer"].waitForExistence(timeout: 5))
 
     tapScrollableButton("finish-workout-footer")
     XCTAssertTrue(app.staticTexts["screen-history-title"].waitForExistence(timeout: 8))
