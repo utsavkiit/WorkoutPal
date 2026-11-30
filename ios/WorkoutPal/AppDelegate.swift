@@ -13,6 +13,14 @@ public class AppDelegate: ExpoAppDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    let shouldResetUITestData = ProcessInfo.processInfo.arguments.contains("--ui-testing-reset")
+    if shouldResetUITestData,
+       let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+      let database = documents.appendingPathComponent("SQLite/workoutpal.db")
+      let sidecars = [database, URL(fileURLWithPath: database.path + "-wal"), URL(fileURLWithPath: database.path + "-shm")]
+      sidecars.forEach { try? FileManager.default.removeItem(at: $0) }
+    }
+
     let delegate = ReactNativeDelegate()
     let factory = ExpoReactNativeFactory(delegate: delegate)
     delegate.dependencyProvider = RCTAppDependencyProvider()

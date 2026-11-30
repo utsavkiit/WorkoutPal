@@ -23,7 +23,7 @@
       </BuildActionEntries>
    </BuildAction>
    <TestAction
-      buildConfiguration = "Debug"
+      buildConfiguration = "Release"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES">
@@ -32,9 +32,9 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "00E356ED1AD99517003FC87E"
-               BuildableName = "WorkoutPalTests.xctest"
-               BlueprintName = "WorkoutPalTests"
+               BlueprintIdentifier = "A10000000000000000000008"
+               BuildableName = "WorkoutPalUITests.xctest"
+               BlueprintName = "WorkoutPalUITests"
                ReferencedContainer = "container:WorkoutPal.xcodeproj">
             </BuildableReference>
          </TestableReference>

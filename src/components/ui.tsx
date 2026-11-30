@@ -9,9 +9,9 @@ export function Screen({ children, style }: PropsWithChildren<{ style?: ViewStyl
 export function Card({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
   const t = useTheme(); return <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }, style]}>{children}</View>;
 }
-export function PrimaryButton({ title, onPress, disabled, kind='primary' }: { title: string; onPress: () => void; disabled?: boolean; kind?: 'primary'|'secondary'|'danger' }) {
+export function PrimaryButton({ title, onPress, disabled, kind='primary', testID }: { title: string; onPress: () => void; disabled?: boolean; kind?: 'primary'|'secondary'|'danger'; testID?: string }) {
   const t = useTheme(); const backgroundColor = kind === 'primary' ? t.accent : kind === 'danger' ? `${t.danger}1F` : t.elevated; const color = kind === 'primary' ? '#07150C' : kind === 'danger' ? t.danger : t.text;
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, { backgroundColor, opacity: disabled ? .45 : pressed ? .75 : 1 }]}><Text style={[styles.buttonText, { color }]}>{title}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" testID={testID} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, { backgroundColor, opacity: disabled ? .45 : pressed ? .75 : 1 }]}><Text style={[styles.buttonText, { color }]}>{title}</Text></Pressable>;
 }
 export function EmptyState({ icon, title, body }: { icon: string; title: string; body: string }) {
   const t=useTheme(); return <View style={styles.empty}><Text style={styles.emptyIcon}>{icon}</Text><Text style={[styles.emptyTitle,{color:t.text}]}>{title}</Text><Text style={[styles.emptyBody,{color:t.secondary}]}>{body}</Text></View>;

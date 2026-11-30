@@ -21,6 +21,16 @@ Tasks live on a [kanban-md](https://antopolskiy.github.io/kanban-md/) board **ou
 - Persistence changes must preserve existing records and cover SQLite upgrades, outbox payloads, remote migrations, and merge behavior as applicable. Relevant flows must work offline, after restart, and after sync. Keep advanced fields optional.
 - Record actual results and pending device checks in the task's handoff. A task with required checks still unverified stays in `verify`.
 
+## End-to-end feature delivery
+
+Every user request to add or change a feature carries standing authorization to complete the repository delivery lifecycle without asking separately for each step: create an isolated worktree and branch, implement the change and regression coverage, validate it, commit, push, open a pull request, enable auto-merge, wait for required checks, merge only when green, and clean up the merged worktree. If a required check needs user action or cannot run, stop before merge and leave the PR open with the blocker recorded.
+
+Before editing feature files:
+
+1. Fetch `origin` and create a linked worktree from the latest `origin/main` on a `codex/<short-feature-name>` branch. Never develop a feature in the primary checkout or directly on `main`.
+2. Run `npm run verify:worktree` inside that worktree. If it fails, move the work to a proper linked worktree before continuing.
+3. Move the task to `in-progress` on the kanban-md board (linked worktrees have no `kanban` symlink, so pass `--dir ~/kanban/workoutpal`) and keep all changes for that feature in the same worktree/branch.
+
 ## Architecture
 
 - Expo SDK 54, React Native, TypeScript, Expo Router, and a committed native iOS project.
@@ -38,5 +48,28 @@ Tasks live on a [kanban-md](https://antopolskiy.github.io/kanban-md/) board **ou
 - Prefer large touch targets and minimal prompts during active workouts.
 - Open `ios/WorkoutPal.xcworkspace`; use `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8` for CocoaPods and Xcode commands.
 - Run `npm run typecheck`, `npm test`, and an iOS export after material changes.
+
+## Feature delivery and merge gate
+
+Every feature or behavior change must be verified before it is described as complete or merged. Add or update regression coverage for the changed behavior and record exact evidence in the task's handoff on the kanban-md board.
+
+Required local checks for every feature:
+
+1. Run `npm run typecheck`, `npm test`, `npx expo export --platform ios`, and `git diff --check`.
+2. Build the self-contained Release simulator app with `npm run e2e:build:ios` and run the complete `npm run e2e:ios` suite. Targeted Detox tests are only for iteration.
+3. Exercise the exact success journey introduced or repaired and its important failure/recovery path. Add stable accessibility labels or test IDs; do not replace assertions with sleeps or disabled synchronization.
+4. For physical-device behavior—offline use, notifications, backgrounding, signing, standalone launch, or accessibility—install the signed Release app on the iPhone and perform the applicable checks.
+5. For Supabase changes, verify migration parity, RLS and ownership boundaries, rollback-safe database tests, and authenticated sync as applicable. Preserve local-first writes.
+6. Review the final diff for unrelated or generated files and credentials, then append the task handoff on the board with results, blockers, and the exact next action.
+
+Required delivery sequence after local checks pass:
+
+1. Commit all intended feature files and push the `codex/*` branch.
+2. Open a PR to `main`, include the validation evidence, and enable auto-merge with squash. A feature request is standing authorization for these delivery actions; do not wait for another “commit,” “push,” “open PR,” or “merge” prompt.
+3. Wait for the repository's required hosted `Quality` check. The hosted `iOS UI` job is temporarily disabled; the complete local Release build and Detox suite remain mandatory before push. Do not merge around branch protection, use an admin bypass, weaken the remaining check, or claim that queued checks passed.
+4. Merge only after every required local, CI, device, and Supabase check applicable to the feature is green. If anything is failing, skipped, stale, or needs user confirmation, keep the PR open and the board task in `verify` (blocked with `--block` if it needs external input).
+5. After merge, confirm `main` contains the merge, then remove the clean feature worktree and delete the merged branch. Never delete a worktree with uncommitted changes.
+
+GitHub Actions and `main` branch protection are the machine-enforced merge gate. Repository instructions define the additional local/device checks that hosted CI cannot perform.
 
 Current development uses local Xcode builds on a physical iPhone. Expo Go, EAS, and TestFlight are not required for the development loop.

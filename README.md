@@ -40,9 +40,11 @@ All user tables have Row Level Security enabled. Local changes are written to SQ
 npm run typecheck
 npm test
 npx expo export --platform ios
+scripts/run-ui-tests.sh
+npm run ui:performance:ios
 ```
 
-Local notification behavior should be verified on a physical iPhone or development build.
+The UI test runners use a separate app bundle identifier and database. The performance command records repeated Simulator launch and tap-to-visible-result timings independently from the functional suite. See the [UI automation strategy](docs/UI_AUTOMATION.md) for coverage, budgets, and physical-iPhone execution. Local notification behavior should still be verified on a physical iPhone or development build.
 
 ## Connected development project
 
