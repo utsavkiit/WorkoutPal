@@ -221,11 +221,11 @@ final class WorkoutPalUIPerformanceTests: XCTestCase {
   }
 
   @MainActor
-  func testCompleteSetResponsiveness() throws {
+  func testSetCheckboxFeedbackResponsiveness() throws {
     assertLatency(
-      "complete-set-to-rest-timer",
-      medianBudget: 1.5,
-      worstBudget: 3.0,
+      "complete-set-to-checkbox-feedback",
+      medianBudget: 0.5,
+      worstBudget: 0.75,
       prepare: {
         self.launch()
         self.startWorkout()
@@ -233,7 +233,7 @@ final class WorkoutPalUIPerformanceTests: XCTestCase {
         self.enterWeightedSet()
       },
       action: { self.app.buttons["Complete set"].firstMatch.tap() },
-      waitForResult: { self.waitUntil(timeout: 5) { self.app.otherElements["rest-timer"].exists } }
+      waitForResult: { self.waitUntil(timeout: 2) { self.app.buttons["Mark set incomplete"].exists } }
     )
   }
 

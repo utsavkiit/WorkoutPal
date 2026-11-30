@@ -1,6 +1,6 @@
 # WorkoutPal Kanban
 
-Updated: November 29, 2026. Single-agent queue. Baseline review was code-only, not device-tested; WP-009/WP-010/WP-031 are implemented but likewise not yet device-tested. A dev build with WP-009/WP-010 was installed and launched on the physical iPhone in an earlier session; on-device results are still pending from the user.
+Updated: November 30, 2026. Single-agent queue. Baseline review was code-only, not device-tested; WP-009/WP-010/WP-031 are implemented but likewise not yet device-tested. A dev build with WP-009/WP-010 was installed and launched on the physical iPhone in an earlier session; on-device results are still pending from the user.
 
 ## Workflow
 
@@ -12,11 +12,11 @@ Updated: November 29, 2026. Single-agent queue. Baseline review was code-only, n
 
 ## Handoff
 
-- Current: WP-035 is complete locally. A separate nine-scenario XCUITest performance suite records three Simulator samples for launch, navigation, workout/picker/search/set/finish/recovery/history-save responsiveness and enforces median plus worst-case budgets. The six functional XCUITests remain a separate correctness group.
-- Decisions: Simulator timings are relative regression guards on the pinned iPhone 16 / iOS 18.6 environment, not claims about physical-device frames, thermals, or subjective smoothness. Physical-iPhone profiling remains deferred. Compact JSON timing evidence is attached to each XCUITest result and printed as `[UI-PERF]` output.
-- Validation: Performance XCUITest passed 9/9 (`/private/tmp/workoutpal-ui-performance.FQamv1/WorkoutPalPerformance.xcresult`); functional XCUITest passed 6/6 (`/private/tmp/workoutpal-ui-tests.3YQivx/WorkoutPal.xcresult`). Typecheck, 7/7 unit tests, iOS export, Detox Release build, both Detox persistence/relaunch journeys, and diff checks pass.
-- Existing blockers: None for WP-035. WP-009, WP-010, and WP-031 still await their listed on-device checks.
-- Exact next action: Commit and push WP-035, open a PR with the timing evidence, wait for protected `Quality`, merge to `main`, and remove the clean merged worktree/branch. Keep physical-device performance work in deferred QA-004.
+- Current: WP-036 is complete locally. A valid set tap updates the row from Complete to Mark incomplete optimistically; one SQLite statement then saves weight, reps, and completion. A failed write restores the prior UI state and alerts, while the rest timer starts only after persistence succeeds.
+- Decisions: SQLite remains authoritative and local-first. The optimistic timestamp is display-only; rehydration replaces it with the persisted timestamp. The checkbox is disabled only while its write is in flight to prevent double toggles.
+- Validation: `npm run typecheck` passed; `npm test` passed 7/7; `npx expo export --platform ios` passed; `npm run e2e:build:ios` passed; full `npm run e2e:ios` passed 2/2; functional XCUITest passed 6/6 (`/private/tmp/workoutpal-ui-tests.TZLMyL/WorkoutPal.xcresult`), including invalid input plus checked and unchecked relaunch recovery. Targeted checkbox performance XCUITest passed with 0.341/0.347/0.350-second samples (0.347 median, 0.350 worst; budgets 0.500/0.750). `git diff --check` passed. An extra full performance-suite attempt hit the unchanged exercise-search scenario's intermittent missing-result failure; WP-036's focused performance test was rerun independently and passed.
+- Existing blockers: None for WP-036. WP-009, WP-010, and WP-031 still await their listed on-device checks.
+- Exact next action: Wait for protected `Quality` on PR #5, merge when green, then confirm `main` and remove the feature worktree and branch.
 
 ## Ready
 
@@ -75,6 +75,7 @@ Ordered by feature priority; dependencies constrain eligibility.
 
 ## Done
 
+- **WP-036 Instant set checkbox:** Set completion now updates optimistically, persists values/completion in one local SQLite statement, rolls back visibly on write failure, and preserves checked/unchecked state across relaunch. Simulator evidence: 0.347-second median checkbox feedback, 6/6 functional XCUITests, and 2/2 Detox journeys. PR #5.
 - **WP-035 Simulator UI performance:** Nine repeated-sample XCUITests guard launch, tab/workout/picker/search/set/finish/recovery/history-save responsiveness with compact evidence and calibrated median/worst budgets. Performance passed 9/9 and functional XCUITest passed 6/6 on iPhone 16 Simulator / iOS 18.6; evidence is recorded in Handoff.
 - **WP-033 UI automation foundation:** Simulator-first XCUITest target, stable selectors, isolated app data, reusable runner, and layered strategy delivered. Typecheck, 7/7 unit tests, iOS export, and iPhone 16 Simulator smoke test pass; evidence: `/private/tmp/workoutpal-ui-tests.dm9o1w/WorkoutPal.xcresult`.
 - **WP-034 Simulator regression suite:** Six independent local workflows cover navigation, settings, routine lifecycle, workout controls/discard, relaunch recovery, set/timer logging, history edit persistence/deletion, and custom bodyweight logging. Complete iPhone 16 Simulator / iOS 18.6 Release run passed 6/6; typecheck, 7/7 unit tests, iOS export, and diff checks pass. Evidence: `/private/tmp/workoutpal-ui-tests.X3gAQG/WorkoutPal.xcresult`.

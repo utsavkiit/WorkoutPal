@@ -597,21 +597,31 @@ export async function updateSet(
     id,
   );
 }
-export async function toggleSet(id: string) {
+export type SetCompletionChange =
+  | { completed: true; weight: number | null; reps: number }
+  | { completed: false };
+
+export async function setSetCompletion(
+  id: string,
+  change: SetCompletionChange,
+) {
   const db = await database();
-  const set = await db.getFirstAsync<SetRow>(
-    "SELECT * FROM workout_sets WHERE id=?",
-    id,
-  );
-  if (!set) return false;
-  const completedAt = set.completed_at ? null : now();
-  await db.runAsync(
-    "UPDATE workout_sets SET completed_at=?,updated_at=? WHERE id=?",
-    completedAt,
-    now(),
-    id,
-  );
-  return !!completedAt;
+  const timestamp = now();
+  const result = change.completed
+    ? await db.runAsync(
+        "UPDATE workout_sets SET weight=?,reps=?,completed_at=?,updated_at=? WHERE id=?",
+        change.weight,
+        change.reps,
+        timestamp,
+        timestamp,
+        id,
+      )
+    : await db.runAsync(
+        "UPDATE workout_sets SET completed_at=NULL,updated_at=? WHERE id=?",
+        timestamp,
+        id,
+      );
+  if (result.changes !== 1) throw new Error("Set no longer exists.");
 }
 
 export async function finishWorkout(id: string) {

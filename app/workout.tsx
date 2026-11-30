@@ -23,7 +23,7 @@ import {
   moveWorkoutExercise,
   removeSet,
   removeWorkoutExercise,
-  toggleSet,
+  setSetCompletion,
   updateSet,
 } from "../src/data/database";
 import { useApp } from "../src/context/AppContext";
@@ -51,28 +51,50 @@ function SetRow({
   const t = useTheme();
   const [weight, setWeight] = useState(set.weight?.toString() ?? "");
   const [reps, setReps] = useState(set.reps?.toString() ?? "");
+  const [completedAt, setCompletedAt] = useState(set.completedAt);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     setWeight(set.weight?.toString() ?? "");
     setReps(set.reps?.toString() ?? "");
-  }, [set.weight, set.reps]);
+    setCompletedAt(set.completedAt);
+  }, [set.weight, set.reps, set.completedAt]);
   const finish = async () => {
+    if (saving) return;
+    const wasCompletedAt = completedAt;
+    const completing = !wasCompletedAt;
     const repValue = reps === "" ? null : Number(reps);
     const weightValue = weight === "" ? null : Number(weight);
-    if (!canCompleteSet(type, weightValue, repValue))
+    if (completing && !canCompleteSet(type, weightValue, repValue))
       return Alert.alert(
         type === "weighted"
           ? "Enter weight and reps first"
           : "Enter reps first",
       );
-    await updateSet(set.id, "reps", repValue);
-    if (type === "weighted") await updateSet(set.id, "weight", weightValue);
-    const completed = await toggleSet(set.id);
-    if (completed) onComplete();
-    onChanged();
+    setCompletedAt(completing ? new Date().toISOString() : null);
+    setSaving(true);
+    try {
+      await setSetCompletion(
+        set.id,
+        completing
+          ? { completed: true, weight: weightValue, reps: repValue! }
+          : { completed: false },
+      );
+      if (completing) onComplete();
+      onChanged();
+    } catch (error) {
+      setCompletedAt(wasCompletedAt);
+      Alert.alert(
+        "Set not saved",
+        error instanceof Error ? error.message : String(error),
+      );
+      onChanged();
+    } finally {
+      setSaving(false);
+    }
   };
   const previous = previousLabel(set.previous);
   return (
-    <View style={[styles.setRow, set.completedAt && { opacity: 0.58 }]}>
+    <View style={[styles.setRow, completedAt && { opacity: 0.58 }]}>
       <Text style={[styles.setNumber, { color: t.secondary }]}>
         {set.setNumber}
       </Text>
@@ -80,7 +102,7 @@ function SetRow({
       {type === "weighted" && (
         <TextInput
           accessibilityLabel={`Set ${set.setNumber} weight`}
-          editable={!set.completedAt}
+          editable={!completedAt}
           selectTextOnFocus
           keyboardType="decimal-pad"
           value={weight}
@@ -98,7 +120,7 @@ function SetRow({
       )}
       <TextInput
         accessibilityLabel={`Set ${set.setNumber} reps`}
-        editable={!set.completedAt}
+        editable={!completedAt}
         selectTextOnFocus
         keyboardType="number-pad"
         value={reps}
@@ -116,21 +138,23 @@ function SetRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
-          set.completedAt ? "Mark set incomplete" : "Complete set"
+          completedAt ? "Mark set incomplete" : "Complete set"
         }
+        accessibilityState={{ disabled: saving, selected: Boolean(completedAt) }}
+        disabled={saving}
         onPress={finish}
         style={[
           styles.check,
-          { backgroundColor: set.completedAt ? t.accent : t.elevated },
+          { backgroundColor: completedAt ? t.accent : t.elevated },
         ]}
       >
         <Ionicons
           name="checkmark"
           size={22}
-          color={set.completedAt ? "#07150C" : t.secondary}
+          color={completedAt ? "#07150C" : t.secondary}
         />
       </Pressable>
-      {!set.completedAt && (
+      {!completedAt && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Remove set"

@@ -60,6 +60,15 @@ describe('Local workout persistence', () => {
     await expect(element(by.label('Set 1 weight'))).toHaveText('135');
     await expect(element(by.label('Set 1 reps'))).toHaveText('8');
     await expect(element(by.label('Mark set incomplete'))).toBeVisible();
+    await element(by.label('Mark set incomplete')).tap();
+    await visible(element(by.label('Complete set')).atIndex(0));
+    await device.terminateApp();
+    await launch();
+    await element(by.id('resume-workout')).tap();
+    await expect(element(by.label('Complete set')).atIndex(0)).toBeVisible();
+    await element(by.label('Complete set')).atIndex(0).tap();
+    await visible(element(by.label('Mark set incomplete')));
+    await element(by.text('Skip')).tap();
     await element(by.id('finish-workout')).tap();
     await openHistory();
     await element(by.label('Edit')).tap();
