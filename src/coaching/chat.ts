@@ -1,6 +1,7 @@
 import { CoachingContextV1 } from './context';
 import { CoachSessionSummaryV1, EpisodeIndexEntry, EpisodeThreadRef, ThreadOp, selectEpisodesForPrompt, validateThreadOps } from './episodes';
 import { CoachMemoryV1, MemoryOp, selectMemoriesForPrompt, validateMemoryOps } from './memory';
+import { CoachFactEvidenceV1, CoachMemoryEpisodeV1, retrieveCoachMemory } from './memoryPipeline';
 
 export interface ChatMessageV1 {
   id: string;
@@ -45,6 +46,7 @@ export interface ChatRequestV1 {
   messages: ChatRequestMessage[];
   context: CompactCoachingContextV1;
   memories: ReturnType<typeof selectMemoriesForPrompt>;
+  memoryRetrieval: ReturnType<typeof retrieveCoachMemory>;
   episodes: {
     recent: Omit<CoachSessionSummaryV1, 'openThreads' | 'updatedAt'>[];
     openThreads: EpisodeThreadRef[];
@@ -183,19 +185,25 @@ export function buildChatRequest(input: {
   context: CoachingContextV1;
   memories: CoachMemoryV1[];
   summaries: CoachSessionSummaryV1[];
+  memoryEpisodes?: CoachMemoryEpisodeV1[];
+  factEvidence?: CoachFactEvidenceV1[];
   now: string;
   memoryBudget?: number;
 }): BuildChatRequestResult {
   if (!input.context.profile.consent.coachingEnabled) return { ok: false, errors: ['Chat requires explicit coaching consent.'] };
   const episodes = selectEpisodesForPrompt(input.summaries, input.now);
+  const messages = trimMessages(input.messages, input.sessionId);
+  const query = [...messages].reverse().find((message) => message.role === 'user')?.text ?? '';
+  const memoryRetrieval = retrieveCoachMemory({ query, memories: input.memories, episodes: input.memoryEpisodes ?? [], evidence: input.factEvidence ?? [], asOf: input.now });
   return {
     ok: true,
     value: {
       sessionId: input.sessionId,
       replyId: input.replyId,
-      messages: trimMessages(input.messages, input.sessionId),
+      messages,
       context: compactContext(input.context),
       memories: selectMemoriesForPrompt(input.memories, input.memoryBudget ?? CHAT_MEMORY_BUDGET),
+      memoryRetrieval,
       episodes: {
         recent: episodes.recent.map(({ openThreads: _openThreads, updatedAt: _updatedAt, ...summary }) => summary),
         openThreads: episodes.openThreads,

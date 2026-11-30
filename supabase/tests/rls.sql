@@ -323,6 +323,18 @@ insert into public.coach_chat_sessions(id,owner_id,started_at,updated_at) values
 insert into public.coach_chat_messages(id,owner_id,session_id,role,origin,text,created_at,updated_at) values
  ('a1000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001','user','user','mine',now(),now()),
  ('a1000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','a0000000-0000-4000-8000-000000000002','user','user','theirs',now(),now());
+insert into public.coach_memories(id,owner_id,payload,status,created_at,updated_at) values
+ ('a2000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','{"text":"mine"}','active',now(),now()),
+ ('a2000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','{"text":"theirs"}','active',now(),now());
+insert into public.coach_memory_episodes(id,owner_id,session_id,payload,salience,created_at) values
+ ('a3000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001','{"text":"mine"}',3,now()),
+ ('a3000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','a0000000-0000-4000-8000-000000000002','{"text":"theirs"}',3,now());
+insert into public.coach_memory_candidates(id,owner_id,payload,status,created_at,updated_at) values
+ ('a4000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','{"text":"mine"}','promoted',now(),now()),
+ ('a4000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','{"text":"theirs"}','promoted',now(),now());
+insert into public.coach_fact_evidence(fact_id,episode_id,candidate_id,owner_id,created_at) values
+ ('a2000000-0000-4000-8000-000000000001','a3000000-0000-4000-8000-000000000001','a4000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',now()),
+ ('a2000000-0000-4000-8000-000000000002','a3000000-0000-4000-8000-000000000002','a4000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',now());
 set local role authenticated;
 do $test_coach_chat_rls$
 declare owner1 uuid := '10000000-0000-4000-8000-000000000001'; c integer;
@@ -332,6 +344,12 @@ begin
   select count(*) into c from public.coach_chat_messages; if c<>1 then raise exception 'Coach chat cross-owner read exposed'; end if;
   update public.coach_chat_messages set text='bad' where id='a1000000-0000-4000-8000-000000000002'; get diagnostics c=row_count; if c<>0 then raise exception 'Coach chat cross-owner update allowed'; end if;
   begin insert into public.coach_chat_messages(id,owner_id,session_id,role,origin,text,created_at,updated_at) values(gen_random_uuid(),owner1,'a0000000-0000-4000-8000-000000000002','user','user','bad',now(),now()); raise exception 'Cross-owner chat session insert allowed'; exception when foreign_key_violation then null; when insufficient_privilege then null; end;
+  select count(*) into c from public.coach_memory_episodes; if c<>1 then raise exception 'Memory episode cross-owner read exposed'; end if;
+  select count(*) into c from public.coach_memory_candidates; if c<>1 then raise exception 'Memory candidate cross-owner read exposed'; end if;
+  select count(*) into c from public.coach_fact_evidence; if c<>1 then raise exception 'Fact evidence cross-owner read exposed'; end if;
+  update public.coach_memory_candidates set status='rejected' where id='a4000000-0000-4000-8000-000000000002'; get diagnostics c=row_count; if c<>0 then raise exception 'Memory candidate cross-owner update allowed'; end if;
+  begin insert into public.coach_memory_episodes(id,owner_id,session_id,payload,salience,created_at) values(gen_random_uuid(),owner1,'a0000000-0000-4000-8000-000000000002','{}',2,now()); raise exception 'Cross-owner memory episode insert allowed'; exception when foreign_key_violation then null; when insufficient_privilege then null; end;
+  begin insert into public.coach_fact_evidence(fact_id,episode_id,candidate_id,owner_id,created_at) values('a2000000-0000-4000-8000-000000000001','a3000000-0000-4000-8000-000000000001','a4000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',now()); raise exception 'Mismatched fact evidence owner allowed'; exception when foreign_key_violation then null; when insufficient_privilege then null; end;
 end $test_coach_chat_rls$;
 
 reset role;

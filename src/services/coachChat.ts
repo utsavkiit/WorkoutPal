@@ -1,14 +1,14 @@
 import { buildChatRequest, currentSessionId, preparePendingTurn, validateChatResponse } from '../coaching/chat';
 import { makeId } from '../data/id';
-import { applyCoachChatResponse, applyCoachConsolidation, getCoachingContext, listCoachChatMessages, listCoachMemories, listCoachSessionSummaries, listUnconsolidatedCoachSessions, markCoachMessageFailed, recordCoachConsolidationFailure, savePendingCoachTurn } from '../data/database';
+import { applyCoachChatResponse, applyCoachConsolidation, getCoachingContext, listCoachChatMessages, listCoachFactEvidence, listCoachMemories, listCoachMemoryEpisodes, listCoachSessionSummaries, listUnconsolidatedCoachSessions, markCoachMessageFailed, recordCoachConsolidationFailure, savePendingCoachTurn } from '../data/database';
 import { supabase } from '../data/supabase';
 
 export async function sendCoachMessage(text: string, forceNewSession = false) {
   const createdAt = new Date().toISOString(); const messages = await listCoachChatMessages(200); const sessionId = forceNewSession ? makeId() : currentSessionId(messages.at(-1) ?? null, createdAt, makeId);
   const turn = preparePendingTurn({ sessionId, text: text.trim(), createdAt, makeMessageId: makeId, makeReplyId: makeId }); await savePendingCoachTurn(turn);
   try {
-    const [context, memories, summaries, nextMessages] = await Promise.all([getCoachingContext(), listCoachMemories(), listCoachSessionSummaries(), listCoachChatMessages(200)]); if (!context) throw new Error('Enable Coach before chatting.');
-    const request = buildChatRequest({ sessionId, replyId: turn.replyId, messages: nextMessages, context, memories, summaries, now: createdAt }); if (!request.ok) throw new Error(request.errors.join(' '));
+    const [context, memories, summaries, nextMessages, memoryEpisodes, factEvidence] = await Promise.all([getCoachingContext(), listCoachMemories(), listCoachSessionSummaries(), listCoachChatMessages(200), listCoachMemoryEpisodes(), listCoachFactEvidence()]); if (!context) throw new Error('Enable Coach before chatting.');
+    const request = buildChatRequest({ sessionId, replyId: turn.replyId, messages: nextMessages, context, memories, summaries, memoryEpisodes, factEvidence, now: createdAt }); if (!request.ok) throw new Error(request.errors.join(' '));
     let raw: unknown;
     if (process.env.EXPO_PUBLIC_E2E_FIXTURES === '1') raw = { reply: 'I saved that preference for your next workout.', memoryOps: [{ type: 'save', category: 'preference', text: text.trim() }], threadOps: [], traceId: 'e2e-trace' };
     else { if (!supabase) throw new Error('Sign in and connect to use Coach chat.'); const result = await supabase.functions.invoke('coach-chat', { body: request.value }); if (result.error) throw result.error; raw = result.data; }

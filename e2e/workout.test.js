@@ -90,7 +90,7 @@ describe('Local workout persistence', () => {
   });
 
   it('accepts a Coach routine and starts its saved workout', async () => {
-    await element(by.id('coach-tab')).tap();
+    await element(by.id('tab-coach')).tap();
     await element(by.id('coach-reviews-tab')).tap();
     await visible(element(by.label('Review routine recommendation: Coach Full Body')));
     await element(by.label('Review routine recommendation: Coach Full Body')).tap();
@@ -107,14 +107,13 @@ describe('Local workout persistence', () => {
     await expect(element(by.text('Coach Full Body'))).toBeVisible();
     await expect(element(by.text('Barbell Bench Press'))).toBeVisible();
     await element(by.id('finish-workout')).tap();
-    await visible(element(by.text('No completed sets')));
-    await element(by.text('Discard')).tap();
-    await visible(element(by.text('Ready to train?')));
-    await expect(element(by.id('resume-workout'))).not.toExist();
+    await visible(element(by.text('Not finished')));
+    await expect(element(by.text('Complete at least one set before finishing.'))).toBeVisible();
+    await element(by.text('OK')).tap();
   });
 
   it('chats with Coach, saves a memory, and deletes it offline-first', async () => {
-    await element(by.id('coach-tab')).tap();
+    await element(by.id('tab-coach')).tap();
     await visible(element(by.id('coach-chat-input')));
     await element(by.id('coach-chat-input')).replaceText('I prefer short workouts');
     await element(by.id('coach-chat-send')).tap();
