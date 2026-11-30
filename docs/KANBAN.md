@@ -12,11 +12,11 @@ Updated: November 30, 2026. Single-agent queue. Baseline review was code-only, n
 
 ## Handoff
 
-- Current: WP-036 is complete locally. A valid set tap updates the row from Complete to Mark incomplete optimistically; one SQLite statement then saves weight, reps, and completion. A failed write restores the prior UI state and alerts, while the rest timer starts only after persistence succeeds.
+- Current: WP-036 is merged in PR #5 (`5b66762`). A valid set tap updates the row from Complete to Mark incomplete optimistically; one SQLite statement then saves weight, reps, and completion. A failed write restores the prior UI state and alerts, while the rest timer starts only after persistence succeeds.
 - Decisions: SQLite remains authoritative and local-first. The optimistic timestamp is display-only; rehydration replaces it with the persisted timestamp. The checkbox is disabled only while its write is in flight to prevent double toggles.
 - Validation: `npm run typecheck` passed; `npm test` passed 7/7; `npx expo export --platform ios` passed; `npm run e2e:build:ios` passed; full `npm run e2e:ios` passed 2/2; functional XCUITest passed 6/6 (`/private/tmp/workoutpal-ui-tests.TZLMyL/WorkoutPal.xcresult`), including invalid input plus checked and unchecked relaunch recovery. Targeted checkbox performance XCUITest passed with 0.341/0.347/0.350-second samples (0.347 median, 0.350 worst; budgets 0.500/0.750). `git diff --check` passed. An extra full performance-suite attempt hit the unchanged exercise-search scenario's intermittent missing-result failure; WP-036's focused performance test was rerun independently and passed.
 - Existing blockers: None for WP-036. WP-009, WP-010, and WP-031 still await their listed on-device checks.
-- Exact next action: Wait for protected `Quality` on PR #5, merge when green, then confirm `main` and remove the feature worktree and branch.
+- Exact next action: No further action for WP-036. Continue QA-001 physical-iPhone offline logging/restart/history/reconnect/sync validation, or take the next user-prioritized Ready task.
 
 ## Ready
 
