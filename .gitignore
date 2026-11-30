@@ -10,3 +10,6 @@ dist/
 *.mobileprovision
 *.orig.*
 web-build/
+
+# kanban-md board lives outside the repo (~/kanban/workoutpal); local symlink only
+/kanban

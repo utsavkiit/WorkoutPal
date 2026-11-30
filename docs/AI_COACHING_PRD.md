@@ -65,4 +65,4 @@ Out of scope initially: in-app chat, custom MCP server, autonomous routine repla
 - Routine versioning, target precedence, and conflict handling on acceptance.
 - Verify chat/memory and health-source availability in the chosen agent and scheduled workflow; finalize source metadata and user-confirmed preference storage/edit/removal.
 
-Related roadmap work: exercise records (WP-005), routine targets (WP-013–015), and weekly summaries (WP-024–026). Track priority and implementation tasks in [KANBAN.md](KANBAN.md); refine this draft before promoting work.
+Related roadmap work: exercise records (WP-005), routine targets (WP-013–015), and weekly summaries (WP-024–026). Track priority and implementation tasks on the kanban-md board (see `AGENTS.md`); refine this draft before promoting work.
