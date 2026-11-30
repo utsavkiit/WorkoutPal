@@ -159,6 +159,26 @@ npx supabase db query --linked --file supabase/tests/rls.sql
 
 The app logs `[sync] Supabase push and pull completed` after an authenticated round trip. Sync startup is intentionally gated on SQLite readiness and serialized to prevent nested transactions. Supabase failures are retained in the outbox and logged with their returned message.
 
+## AI Coach chat operations
+
+Deploy `coach-chat`, `coach-chat-consolidate`, and `coach-chat-feedback` with JWT verification enabled. Set `COACH_PROVIDER` (`anthropic` or `openai`), `COACH_MODEL`, the matching `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and optional `LANGFUSE_BASE_URL` as Supabase Function secrets. Never place these values in Expo public environment variables or Git.
+
+Replay one trace or a whole session with local, ignored Langfuse credentials:
+
+```bash
+npm run coach:replay -- <trace-id> --prompt chat-v2
+npm run coach:replay -- --session <session-id> --rolling
+```
+
+The evaluation cases under `evals/coach-chat/cases/` are the source of truth. Upload them and run an experiment with:
+
+```bash
+npm run coach:eval:sync
+npm run coach:eval -- --prompt chat-v1 --repeat 3
+```
+
+A fixture-only run is not a live-model baseline. Record live experiment names, hard-check results, model/provider, and prompt version in `docs/KANBAN.md` before changing prompts or tools.
+
 ## Recent fixes and remaining work
 
 - Fixed all local `workout_sets` inserts to name and supply the table's eight columns.

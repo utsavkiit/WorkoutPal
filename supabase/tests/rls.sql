@@ -317,5 +317,23 @@ begin
 end $test_coaching_delete$;
 
 reset role;
+insert into public.coach_chat_sessions(id,owner_id,started_at,updated_at) values
+ ('a0000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',now(),now()),
+ ('a0000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',now(),now());
+insert into public.coach_chat_messages(id,owner_id,session_id,role,origin,text,created_at,updated_at) values
+ ('a1000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001','user','user','mine',now(),now()),
+ ('a1000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','a0000000-0000-4000-8000-000000000002','user','user','theirs',now(),now());
+set local role authenticated;
+do $test_coach_chat_rls$
+declare owner1 uuid := '10000000-0000-4000-8000-000000000001'; c integer;
+begin
+  perform set_config('request.jwt.claim.sub',owner1::text,true);
+  perform set_config('request.jwt.claims',json_build_object('sub',owner1,'role','authenticated')::text,true);
+  select count(*) into c from public.coach_chat_messages; if c<>1 then raise exception 'Coach chat cross-owner read exposed'; end if;
+  update public.coach_chat_messages set text='bad' where id='a1000000-0000-4000-8000-000000000002'; get diagnostics c=row_count; if c<>0 then raise exception 'Coach chat cross-owner update allowed'; end if;
+  begin insert into public.coach_chat_messages(id,owner_id,session_id,role,origin,text,created_at,updated_at) values(gen_random_uuid(),owner1,'a0000000-0000-4000-8000-000000000002','user','user','bad',now(),now()); raise exception 'Cross-owner chat session insert allowed'; exception when foreign_key_violation then null; when insufficient_privilege then null; end;
+end $test_coach_chat_rls$;
+
+reset role;
 rollback;
 select 'PASS: two-user workout and coaching isolation, immutable boundaries, scoped deletion, and RLS hold; fixtures rolled back' as result;

@@ -12,6 +12,9 @@ import { CoachingGenerationRequestV1, validateGenerationRequest } from '../coach
 import { CoachReviewFeedbackV1, validateCoachReviewFeedback } from '../coaching/feedback';
 import { WeeklyScheduleDecision, weeklyScheduleDecision } from '../coaching/scheduling';
 import { CoachRoutineProposalItem, CoachRoutineProposalStatus, sourceRoutineStillMatches, validateStoredCoachRoutineProposal } from '../coaching/proposals';
+import { ChatMessageV1, ChatResponseV1, PendingChatTurn } from '../coaching/chat';
+import { CoachMemoryV1, MemoryOp, applyMemoryOps } from '../coaching/memory';
+import { CoachSessionSummaryV1, ThreadOp, applyThreadOps, validateSessionSummary } from '../coaching/episodes';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let initializePromise: Promise<void> | null = null;
@@ -111,6 +114,25 @@ CREATE TABLE IF NOT EXISTS coach_review_notifications (
   review_id TEXT PRIMARY KEY, delivered_at TEXT NOT NULL,
   FOREIGN KEY(review_id) REFERENCES coach_reviews(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS coach_memories (
+  id TEXT PRIMARY KEY, owner_id TEXT, payload TEXT NOT NULL, status TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coach_session_summaries (
+  id TEXT PRIMARY KEY, owner_id TEXT, payload TEXT NOT NULL, ended_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coach_chat_sessions (
+  id TEXT PRIMARY KEY, owner_id TEXT, started_at TEXT NOT NULL, ended_at TEXT,
+  consolidated_at TEXT, consolidation_attempts INTEGER NOT NULL DEFAULT 0,
+  consolidation_error TEXT, updated_at TEXT NOT NULL, deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS coach_chat_messages (
+  id TEXT PRIMARY KEY, owner_id TEXT, session_id TEXT NOT NULL REFERENCES coach_chat_sessions(id) ON DELETE CASCADE,
+  role TEXT NOT NULL, origin TEXT NOT NULL, trigger TEXT, text TEXT NOT NULL, trace_id TEXT,
+  memory_op_ids TEXT NOT NULL DEFAULT '[]', reply_id TEXT, send_status TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS history_date ON workout_sessions(ended_at DESC);
 CREATE INDEX IF NOT EXISTS sets_exercise ON workout_sets(workout_exercise_id, set_number);
 CREATE INDEX IF NOT EXISTS coaching_profile_latest ON coaching_profiles(profile_id, revision DESC);
@@ -119,6 +141,10 @@ CREATE INDEX IF NOT EXISTS coach_reviews_period ON coach_reviews(period_end DESC
 CREATE INDEX IF NOT EXISTS coaching_requests_status ON coaching_generation_requests(status, requested_at DESC);
 CREATE INDEX IF NOT EXISTS coach_feedback_date ON coach_review_feedback(updated_at DESC);
 CREATE INDEX IF NOT EXISTS coach_proposals_status ON coach_routine_proposals(status, published_at DESC);
+CREATE INDEX IF NOT EXISTS coach_memories_status ON coach_memories(status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS coach_summaries_ended ON coach_session_summaries(ended_at DESC);
+CREATE INDEX IF NOT EXISTS coach_chat_messages_page ON coach_chat_messages(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(session_id, created_at);
 `;
 
 async function initializeDatabaseOnce() {
@@ -433,6 +459,10 @@ export async function attachLocalOwner(ownerId: string) {
     await db.runAsync('UPDATE coaching_generation_requests SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE coach_review_feedback SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE coach_routine_proposals SET owner_id=? WHERE owner_id IS NULL', ownerId);
+    await db.runAsync('UPDATE coach_memories SET owner_id=? WHERE owner_id IS NULL', ownerId);
+    await db.runAsync('UPDATE coach_session_summaries SET owner_id=? WHERE owner_id IS NULL', ownerId);
+    await db.runAsync('UPDATE coach_chat_sessions SET owner_id=? WHERE owner_id IS NULL', ownerId);
+    await db.runAsync('UPDATE coach_chat_messages SET owner_id=? WHERE owner_id IS NULL', ownerId);
   });
 }
 
@@ -516,9 +546,9 @@ export async function getCoachingContext(at = new Date()): Promise<CoachingConte
   if (!profile || !profile.consent.coachingEnabled || !profile.consent.shareWorkoutHistory) return null;
   const workouts = await listHistory();
   const metrics = calculateWeeklyCoachingMetrics(workouts, profile, at);
-  const [routines, checkIns, feedback] = await Promise.all([listRoutines(), listCoachingCheckIns(profile.id), listCoachReviewFeedback()]);
+  const [routines, checkIns, feedback, memories, recentEpisodes] = await Promise.all([listRoutines(), listCoachingCheckIns(profile.id), listCoachReviewFeedback(), listCoachMemories(), listCoachSessionSummaries()]);
   const latestFeedback=feedback[0]??null;
-  return buildCoachingContext({ profile, metrics, workouts, currentRoutine: routines[0] ?? null, checkIns, priorReviewDecision:latestFeedback?{feedbackId:latestFeedback.id,reviewId:latestFeedback.reviewId,usefulness:latestFeedback.usefulness,tone:latestFeedback.tone,note:latestFeedback.changedConstraints,updatedAt:latestFeedback.updatedAt}:null });
+  return buildCoachingContext({ profile, metrics, workouts, currentRoutine: routines[0] ?? null, checkIns, memories, recentEpisodes, priorReviewDecision:latestFeedback?{feedbackId:latestFeedback.id,reviewId:latestFeedback.reviewId,usefulness:latestFeedback.usefulness,tone:latestFeedback.tone,note:latestFeedback.changedConstraints,updatedAt:latestFeedback.updatedAt}:null });
 }
 
 export interface CoachReviewListItem { record: StoredCoachReviewV1; archivedAt: string | null }
@@ -613,6 +643,10 @@ export async function deleteCoachingData(): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync("DELETE FROM outbox WHERE entity LIKE 'coach%' OR entity LIKE 'coaching_%'");
     await db.runAsync('DELETE FROM coach_review_notifications');
+    await db.runAsync('DELETE FROM coach_chat_messages');
+    await db.runAsync('DELETE FROM coach_chat_sessions');
+    await db.runAsync('DELETE FROM coach_session_summaries');
+    await db.runAsync('DELETE FROM coach_memories');
     await db.runAsync('DELETE FROM coach_routine_proposals');
     await db.runAsync('DELETE FROM coach_review_feedback');
     await db.runAsync('DELETE FROM coaching_generation_requests');
@@ -622,6 +656,117 @@ export async function deleteCoachingData(): Promise<void> {
     await enqueueWithDatabase(db, 'coach_data_delete', 'current-user', 'delete', { requested_at: now() });
   });
 }
+
+function chatMessageFromRow(row: any): ChatMessageV1 {
+  return { id: row.id, sessionId: row.session_id, role: row.role, origin: row.origin, trigger: row.trigger,
+    text: row.text, traceId: row.trace_id, memoryOpIds: JSON.parse(row.memory_op_ids || '[]'),
+    sendStatus: row.send_status, createdAt: row.created_at };
+}
+
+export async function listCoachMemories(includeArchived = false): Promise<CoachMemoryV1[]> {
+  const db = await database();
+  const rows = await db.getAllAsync<{ payload: string }>(`SELECT payload FROM coach_memories ${includeArchived ? '' : "WHERE status='active'"} ORDER BY updated_at DESC`);
+  return rows.map((row) => JSON.parse(row.payload));
+}
+
+export async function listCoachSessionSummaries(): Promise<CoachSessionSummaryV1[]> {
+  const db = await database();
+  const rows = await db.getAllAsync<{ payload: string }>('SELECT payload FROM coach_session_summaries ORDER BY ended_at DESC');
+  return rows.map((row) => JSON.parse(row.payload));
+}
+
+export async function listCoachChatMessages(limit = 50, before?: string): Promise<ChatMessageV1[]> {
+  const db = await database();
+  const rows = before
+    ? await db.getAllAsync<any>('SELECT * FROM coach_chat_messages WHERE created_at < ? ORDER BY created_at DESC,id DESC LIMIT ?', before, limit)
+    : await db.getAllAsync<any>('SELECT * FROM coach_chat_messages ORDER BY created_at DESC,id DESC LIMIT ?', limit);
+  return rows.map(chatMessageFromRow).reverse();
+}
+
+export async function savePendingCoachTurn(turn: PendingChatTurn): Promise<void> {
+  const db = await database(); const message = turn.userMessage;
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('INSERT OR IGNORE INTO coach_chat_sessions (id,owner_id,started_at,updated_at) VALUES (?,NULL,?,?)', message.sessionId, message.createdAt, message.createdAt);
+    await db.runAsync('INSERT INTO coach_chat_messages (id,owner_id,session_id,role,origin,trigger,text,trace_id,memory_op_ids,reply_id,send_status,created_at,updated_at) VALUES (?,NULL,?,?,?,?,?,NULL,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET reply_id=excluded.reply_id,send_status=excluded.send_status,updated_at=excluded.updated_at', message.id, message.sessionId, message.role, message.origin, message.trigger, message.text, JSON.stringify(message.memoryOpIds), turn.replyId, message.sendStatus, message.createdAt, message.createdAt);
+    await enqueueWithDatabase(db, 'coach_chat_session', message.sessionId, 'upsert', { id: message.sessionId, startedAt: message.createdAt, updatedAt: message.createdAt });
+    await enqueueWithDatabase(db, 'coach_chat_message', message.id, 'upsert', { ...message, replyId: turn.replyId });
+  });
+}
+
+async function persistMemorySnapshot(db: Pick<SQLite.SQLiteDatabase, 'runAsync'>, memories: CoachMemoryV1[]) {
+  for (const memory of memories) {
+    await db.runAsync('INSERT INTO coach_memories (id,owner_id,payload,status,created_at,updated_at) VALUES (?,NULL,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,status=excluded.status,updated_at=excluded.updated_at WHERE excluded.updated_at >= coach_memories.updated_at', memory.id, JSON.stringify(memory), memory.status, memory.createdAt, memory.updatedAt);
+    await enqueueWithDatabase(db, 'coach_memory', memory.id, 'upsert', memory);
+  }
+}
+
+export async function applyCoachChatResponse(input: { userMessageId: string; replyId: string; sessionId: string; response: ChatResponseV1; at?: string }): Promise<void> {
+  const db = await database(); const timestamp = input.at ?? now();
+  await db.withTransactionAsync(async () => {
+    const memoryRows = await db.getAllAsync<{ payload: string }>('SELECT payload FROM coach_memories');
+    const existing = memoryRows.map((row) => JSON.parse(row.payload) as CoachMemoryV1);
+    const next = applyMemoryOps(existing, input.response.memoryOps, timestamp, makeId).map((memory) => memory.updatedAt === timestamp ? { ...memory, sourceTraceId: memory.sourceTraceId ?? input.response.traceId } : memory);
+    await persistMemorySnapshot(db, next);
+    const forgotten = new Set(existing.map((memory) => memory.id)); next.forEach((memory) => forgotten.delete(memory.id));
+    for (const id of forgotten) { await db.runAsync('DELETE FROM coach_memories WHERE id=?', id); await enqueueWithDatabase(db, 'coach_memory', id, 'delete', { id, updatedAt: timestamp }); }
+    const opIds = next.filter((memory) => memory.updatedAt === timestamp).map((memory) => memory.id);
+    await db.runAsync("UPDATE coach_chat_messages SET send_status='sent',updated_at=? WHERE id=?", timestamp, input.userMessageId);
+    const reply: ChatMessageV1 = { id: input.replyId, sessionId: input.sessionId, role: 'assistant', origin: 'coach', trigger: null, text: input.response.reply, traceId: input.response.traceId, memoryOpIds: opIds, sendStatus: null, createdAt: timestamp };
+    await db.runAsync('INSERT INTO coach_chat_messages (id,owner_id,session_id,role,origin,trigger,text,trace_id,memory_op_ids,reply_id,send_status,created_at,updated_at) VALUES (?,NULL,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text,trace_id=excluded.trace_id,memory_op_ids=excluded.memory_op_ids,updated_at=excluded.updated_at', reply.id, reply.sessionId, reply.role, reply.origin, reply.trigger, reply.text, reply.traceId, JSON.stringify(reply.memoryOpIds), null, reply.sendStatus, reply.createdAt, timestamp);
+    await enqueueWithDatabase(db, 'coach_chat_message', reply.id, 'upsert', reply);
+  });
+}
+
+export async function markCoachMessageFailed(id: string): Promise<void> { const db = await database(); await db.runAsync("UPDATE coach_chat_messages SET send_status='failed',updated_at=? WHERE id=?", now(), id); }
+
+export async function saveCoachMemory(memory: CoachMemoryV1): Promise<void> {
+  const db = await database(); await db.withTransactionAsync(async () => { await persistMemorySnapshot(db, [memory]); });
+}
+
+export async function deleteCoachMemory(id: string): Promise<void> {
+  const db = await database(); const timestamp = now(); await db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM coach_memories WHERE id=?', id); await enqueueWithDatabase(db, 'coach_memory', id, 'delete', { id, updatedAt: timestamp }); });
+}
+
+export async function applyCoachConsolidation(input: { sessionId: string; memoryOps: MemoryOp[]; summary: CoachSessionSummaryV1; threadOps: ThreadOp[]; at?: string }): Promise<void> {
+  const validation = validateSessionSummary(input.summary); if (!validation.ok) throw new Error(validation.errors.join(' '));
+  const db = await database(); const timestamp = input.at ?? now();
+  await db.withTransactionAsync(async () => {
+    const memoryRows = await db.getAllAsync<{ payload: string }>('SELECT payload FROM coach_memories');
+    await persistMemorySnapshot(db, applyMemoryOps(memoryRows.map((row) => JSON.parse(row.payload)), input.memoryOps, timestamp, makeId));
+    const summaryRows = await db.getAllAsync<{ payload: string }>('SELECT payload FROM coach_session_summaries');
+    const summaries = applyThreadOps(summaryRows.map((row) => JSON.parse(row.payload)), input.threadOps, timestamp);
+    for (const summary of [...summaries.filter((item) => item.id !== validation.value.id), validation.value]) {
+      await db.runAsync('INSERT INTO coach_session_summaries (id,owner_id,payload,ended_at,updated_at) VALUES (?,NULL,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,ended_at=excluded.ended_at,updated_at=excluded.updated_at WHERE excluded.updated_at >= coach_session_summaries.updated_at', summary.id, JSON.stringify(summary), summary.endedAt, summary.updatedAt);
+      await enqueueWithDatabase(db, 'coach_session_summary', summary.id, 'upsert', summary);
+    }
+    await db.runAsync('UPDATE coach_chat_sessions SET consolidated_at=?,ended_at=COALESCE(ended_at,?),consolidation_error=NULL,updated_at=? WHERE id=? AND consolidated_at IS NULL', timestamp, validation.value.endedAt, timestamp, input.sessionId);
+    await enqueueWithDatabase(db, 'coach_chat_session', input.sessionId, 'upsert', { id: input.sessionId, endedAt: validation.value.endedAt, consolidatedAt: timestamp, updatedAt: timestamp });
+  });
+}
+
+export async function clearCoachChatHistory(sessionId?: string): Promise<void> {
+  const db = await database(); const timestamp = now();
+  await db.withTransactionAsync(async () => {
+    if (sessionId) { await db.runAsync('DELETE FROM coach_chat_sessions WHERE id=?', sessionId); await enqueueWithDatabase(db, 'coach_chat_session', sessionId, 'delete', { id: sessionId, updatedAt: timestamp }); }
+    else { await db.runAsync('DELETE FROM coach_chat_messages'); await db.runAsync('DELETE FROM coach_chat_sessions'); await enqueueWithDatabase(db, 'coach_chat_history', 'all', 'delete', { updatedAt: timestamp }); }
+  });
+}
+
+export async function deleteCoachSessionSummary(id: string): Promise<void> {
+  const db = await database(); const timestamp = now(); await db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM coach_session_summaries WHERE id=?', id); await enqueueWithDatabase(db, 'coach_session_summary', id, 'delete', { id, updatedAt: timestamp }); });
+}
+
+export async function resolveCoachThread(summaryId: string, threadId: string): Promise<void> {
+  const summaries = await listCoachSessionSummaries(); const timestamp = now(); const next = applyThreadOps(summaries, [{ type: 'resolve_thread', summaryId, threadId }], timestamp).find((summary) => summary.id === summaryId); if (!next) return;
+  const db = await database(); await db.withTransactionAsync(async () => { await db.runAsync('UPDATE coach_session_summaries SET payload=?,updated_at=? WHERE id=?', JSON.stringify(next), timestamp, summaryId); await enqueueWithDatabase(db, 'coach_session_summary', summaryId, 'upsert', next); });
+}
+
+export async function listUnconsolidatedCoachSessions(): Promise<{ id: string; attempts: number; messages: ChatMessageV1[]; lastMessageAt: string | null }[]> {
+  const db = await database(); const sessions = await db.getAllAsync<{ id: string; consolidation_attempts: number }>('SELECT id,consolidation_attempts FROM coach_chat_sessions WHERE consolidated_at IS NULL AND consolidation_attempts < 3 ORDER BY started_at');
+  return Promise.all(sessions.map(async (session) => { const messages=(await db.getAllAsync<any>('SELECT * FROM coach_chat_messages WHERE session_id=? ORDER BY created_at,id', session.id)).map(chatMessageFromRow); return { id: session.id, attempts: session.consolidation_attempts, messages, lastMessageAt: messages.at(-1)?.createdAt ?? null }; }));
+}
+
+export async function recordCoachConsolidationFailure(sessionId: string, message: string): Promise<void> { const db = await database(); await db.runAsync('UPDATE coach_chat_sessions SET consolidation_attempts=consolidation_attempts+1,consolidation_error=?,updated_at=? WHERE id=?', message.slice(0,500), now(), sessionId); }
 
 export async function retryCoachingGenerationRequest(id: string): Promise<void> {
   const db = await database(); const timestamp = now();
@@ -704,7 +849,7 @@ export async function dismissCoachRoutineProposal(id: string): Promise<void> {
   }));
 }
 
-export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[]; workouts: any[]; preference: any | null; coachingProfiles: any[]; coachingCheckIns: any[]; coachReviews: any[]; coachingRequests: any[]; coachFeedback: any[]; coachProposals: any[] }) {
+export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[]; workouts: any[]; preference: any | null; coachingProfiles: any[]; coachingCheckIns: any[]; coachReviews: any[]; coachingRequests: any[]; coachFeedback: any[]; coachProposals: any[]; coachMemories: any[]; coachSummaries: any[]; coachSessions: any[]; coachMessages: any[] }) {
   const db = await database();
   const remoteReviews = classifyRemoteCoachReviews(bundle.coachReviews);
   for (const [id, errors] of remoteReviews.rejected) console.warn(`[sync] quarantined invalid remote coach review ${id}:`, errors.join(' '));
@@ -786,5 +931,15 @@ export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[
       await db.runAsync('INSERT OR IGNORE INTO coach_routine_proposals (id,owner_id,review_id,generation_key,payload,status,applied_routine_id,decided_at,published_at) VALUES (?,?,?,?,?,?,?,?,?)', record.id, row.owner_id, record.reviewId, record.generationKey, JSON.stringify(record), row.status, row.applied_routine_id, row.decided_at, record.publishedAt);
       if (row.decided_at) await db.runAsync("UPDATE coach_routine_proposals SET status=?,applied_routine_id=?,decided_at=? WHERE id=? AND (decided_at IS NULL OR decided_at < ?)", row.status, row.applied_routine_id, row.decided_at, record.id, row.decided_at);
     }
+    for (const row of bundle.coachMemories) {
+      const memory = row.payload as CoachMemoryV1;
+      await db.runAsync('INSERT INTO coach_memories (id,owner_id,payload,status,created_at,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,payload=excluded.payload,status=excluded.status,updated_at=excluded.updated_at WHERE excluded.updated_at > coach_memories.updated_at', row.id, row.owner_id, JSON.stringify(memory), memory.status, memory.createdAt, memory.updatedAt);
+    }
+    for (const row of bundle.coachSummaries) {
+      const validation = validateSessionSummary(row.payload); if (!validation.ok) { console.warn(`[sync] quarantined invalid coach summary ${row.id}`); continue; }
+      await db.runAsync('INSERT INTO coach_session_summaries (id,owner_id,payload,ended_at,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,payload=excluded.payload,ended_at=excluded.ended_at,updated_at=excluded.updated_at WHERE excluded.updated_at > coach_session_summaries.updated_at', row.id, row.owner_id, JSON.stringify(validation.value), row.ended_at, row.updated_at);
+    }
+    for (const row of bundle.coachSessions) await db.runAsync('INSERT INTO coach_chat_sessions (id,owner_id,started_at,ended_at,consolidated_at,consolidation_attempts,consolidation_error,updated_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,ended_at=excluded.ended_at,consolidated_at=excluded.consolidated_at,consolidation_attempts=excluded.consolidation_attempts,consolidation_error=excluded.consolidation_error,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at WHERE excluded.updated_at > coach_chat_sessions.updated_at', row.id,row.owner_id,row.started_at,row.ended_at,row.consolidated_at,row.consolidation_attempts,row.consolidation_error,row.updated_at,row.deleted_at);
+    for (const row of bundle.coachMessages) await db.runAsync('INSERT INTO coach_chat_messages (id,owner_id,session_id,role,origin,trigger,text,trace_id,memory_op_ids,reply_id,send_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,text=excluded.text,trace_id=excluded.trace_id,memory_op_ids=excluded.memory_op_ids,send_status=excluded.send_status,updated_at=excluded.updated_at WHERE excluded.updated_at > coach_chat_messages.updated_at', row.id,row.owner_id,row.session_id,row.role,row.origin,row.trigger,row.text,row.trace_id,JSON.stringify(row.memory_op_ids??[]),row.reply_id,row.send_status,row.created_at,row.updated_at);
   }));
 }

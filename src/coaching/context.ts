@@ -2,6 +2,8 @@ import { CoachingCheckInV1, CoachingProfileV1 } from './goals';
 import { WeeklyCoachingMetricsV1 } from './metrics';
 import { Routine, WorkoutSession } from '../types';
 import { SEEDED_EXERCISES } from '../data/exercises';
+import { CoachMemoryV1 } from './memory';
+import { CoachSessionSummaryV1 } from './episodes';
 
 export const COACHING_CONTEXT_VERSION = 1 as const;
 export const MAX_CONTEXT_WORKOUTS = 24;
@@ -43,6 +45,8 @@ export interface CoachingContextV1 {
     }[];
   }[];
   recentCheckIns: CoachingCheckInV1[];
+  memories: CoachMemoryV1[];
+  recentEpisodes: CoachSessionSummaryV1[];
   priorReviewDecision: PriorReviewDecision | null;
   truncation: { workoutsOmitted: number; checkInsOmitted: number };
 }
@@ -73,6 +77,8 @@ export function buildCoachingContext(input: {
   workouts: WorkoutSession[];
   currentRoutine: Routine | null;
   checkIns?: CoachingCheckInV1[];
+  memories?: CoachMemoryV1[];
+  recentEpisodes?: CoachSessionSummaryV1[];
   priorReviewDecision?: PriorReviewDecision | null;
   generatedAt?: string;
 }): CoachingContextV1 {
@@ -119,6 +125,8 @@ export function buildCoachingContext(input: {
       })).filter((exercise) => exercise.sets.length > 0),
     })),
     recentCheckIns: checkIns,
+    memories: (input.memories ?? []).filter((memory) => memory.status === 'active').slice(0, 50),
+    recentEpisodes: (input.recentEpisodes ?? []).slice(0, 3),
     priorReviewDecision: input.priorReviewDecision ?? null,
     truncation: { workoutsOmitted: Math.max(0, eligible.length - included.length), checkInsOmitted: Math.max(0, (input.checkIns?.length ?? 0) - checkIns.length) },
   };

@@ -30,6 +30,7 @@ import {
   notifyCoachReviewReady,
   startRestNotification,
 } from "../services/timer";
+import { consolidateEndedCoachSessions } from "../services/coachChat";
 
 type AppValue = {
   ready: boolean;
@@ -120,6 +121,9 @@ export function AppProvider({ children }: PropsWithChildren) {
       return null;
     });
     if (decision?.shouldRequest) setRevision((value) => value + 1);
+    await consolidateEndedCoachSessions().catch((error) =>
+      console.warn("[coach] consolidation failed:", error),
+    );
     if (session) await syncNow();
   }, [ready, session, syncNow]);
   useEffect(() => {

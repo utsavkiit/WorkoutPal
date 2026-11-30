@@ -130,6 +130,23 @@ export async function pushPending(session: Session) {
       } else if(item.entity==='coach_proposal_decision'){
         const {error}=await supabase.from('coach_routine_proposals').update({status:payload.status,applied_routine_id:payload.applied_routine_id,decided_at:payload.decided_at}).eq('id',item.entity_id).eq('owner_id',session.user.id).eq('status','pending');
         if(error)throw error;
+      } else if (item.entity === 'coach_memory') {
+        const { error } = item.operation === 'delete'
+          ? await supabase.from('coach_memories').delete().eq('id', item.entity_id).eq('owner_id', session.user.id)
+          : await supabase.from('coach_memories').upsert({ id: payload.id, owner_id: session.user.id, payload, status: payload.status, created_at: payload.createdAt, updated_at: payload.updatedAt });
+        if (error) throw error;
+      } else if (item.entity === 'coach_session_summary') {
+        const { error } = item.operation === 'delete' ? await supabase.from('coach_session_summaries').delete().eq('id',item.entity_id).eq('owner_id',session.user.id) : await supabase.from('coach_session_summaries').upsert({ id: payload.id, owner_id: session.user.id, payload, ended_at: payload.endedAt, updated_at: payload.updatedAt }); if (error) throw error;
+      } else if (item.entity === 'coach_chat_session') {
+        const { error } = item.operation === 'delete'
+          ? await supabase.from('coach_chat_sessions').delete().eq('id', item.entity_id).eq('owner_id', session.user.id)
+          : payload.startedAt ? await supabase.from('coach_chat_sessions').upsert({ id: payload.id, owner_id: session.user.id, started_at: payload.startedAt, ended_at: payload.endedAt, consolidated_at: payload.consolidatedAt, updated_at: payload.updatedAt })
+          : await supabase.from('coach_chat_sessions').update({ ended_at: payload.endedAt, consolidated_at: payload.consolidatedAt, updated_at: payload.updatedAt }).eq('id',item.entity_id).eq('owner_id',session.user.id);
+        if (error) throw error;
+      } else if (item.entity === 'coach_chat_message') {
+        const { error } = await supabase.from('coach_chat_messages').upsert({ id: payload.id, owner_id: session.user.id, session_id: payload.sessionId, role: payload.role, origin: payload.origin, trigger: payload.trigger, text: payload.text, trace_id: payload.traceId, memory_op_ids: payload.memoryOpIds, reply_id: payload.replyId, send_status: payload.sendStatus, created_at: payload.createdAt, updated_at: payload.createdAt }); if (error) throw error;
+      } else if (item.entity === 'coach_chat_history') {
+        const { error } = await supabase.from('coach_chat_sessions').delete().eq('owner_id', session.user.id); if (error) throw error;
       } else if(item.entity==='coach_data_delete'){
         const {error}=await supabase.rpc('delete_my_coaching_data');
         if(error)throw error;
@@ -155,21 +172,25 @@ export async function pushPending(session: Session) {
       client.from('coaching_generation_requests').select('*').eq('owner_id',session.user.id).order('requested_at', { ascending: false }),
       client.from('coach_review_feedback').select('*').eq('owner_id',session.user.id).order('updated_at',{ascending:false}),
       client.from('coach_routine_proposals').select('*').eq('owner_id',session.user.id).order('published_at',{ascending:false}),
+      client.from('coach_memories').select('*').eq('owner_id',session.user.id).order('updated_at',{ascending:false}),
+      client.from('coach_session_summaries').select('*').eq('owner_id',session.user.id).order('ended_at',{ascending:false}),
+      client.from('coach_chat_sessions').select('*').eq('owner_id',session.user.id).order('started_at',{ascending:false}),
+      client.from('coach_chat_messages').select('*').eq('owner_id',session.user.id).order('created_at',{ascending:false}).limit(200),
     ]);
-    const pullErrorFor = ([exercises,routines,workouts,preference,coachingProfiles,coachingCheckIns,coachReviews,coachingRequests,coachFeedback,coachProposals]: Awaited<ReturnType<typeof pull>>) => exercises.error??routines.error??workouts.error??preference.error??coachingProfiles.error??coachingCheckIns.error??coachReviews.error??coachingRequests.error??coachFeedback.error??coachProposals.error;
-    const [exercises,routines,workouts,preference,coachingProfiles,coachingCheckIns,coachReviews,coachingRequests,coachFeedback,coachProposals]=await retryJwtIssuedAtFuture(
+    const pullErrorFor = ([exercises,routines,workouts,preference,coachingProfiles,coachingCheckIns,coachReviews,coachingRequests,coachFeedback,coachProposals,coachMemories,coachSummaries,coachSessions,coachMessages]: Awaited<ReturnType<typeof pull>>) => exercises.error??routines.error??workouts.error??preference.error??coachingProfiles.error??coachingCheckIns.error??coachReviews.error??coachingRequests.error??coachFeedback.error??coachProposals.error??coachMemories.error??coachSummaries.error??coachSessions.error??coachMessages.error;
+    const [exercises,routines,workouts,preference,coachingProfiles,coachingCheckIns,coachReviews,coachingRequests,coachFeedback,coachProposals,coachMemories,coachSummaries,coachSessions,coachMessages]=await retryJwtIssuedAtFuture(
       pull,
       pullErrorFor,
       { onRetry: (attempt, delayMs) => console.info(`[sync] Supabase JWT validation is temporarily behind; retrying pull ${attempt} after ${delayMs}ms`) },
     );
-    const pullError=exercises.error??routines.error??workouts.error??preference.error??coachingProfiles.error??coachingCheckIns.error??coachReviews.error??coachingRequests.error??coachFeedback.error??coachProposals.error;
+    const pullError=exercises.error??routines.error??workouts.error??preference.error??coachingProfiles.error??coachingCheckIns.error??coachReviews.error??coachingRequests.error??coachFeedback.error??coachProposals.error??coachMemories.error??coachSummaries.error??coachSessions.error??coachMessages.error;
     if (pullError) {
       failed=true;
       if (isJwtIssuedAtFuture(pullError)) console.warn('[sync] pull deferred because Supabase JWT validation is temporarily behind');
       else console.error('[sync] pull failed:', pullError.message);
     } else {
       try {
-        await mergeRemoteData({exercises:exercises.data??[],routines:routines.data??[],workouts:workouts.data??[],preference:preference.data,coachingProfiles:coachingProfiles.data??[],coachingCheckIns:coachingCheckIns.data??[],coachReviews:coachReviews.data??[],coachingRequests:coachingRequests.data??[],coachFeedback:coachFeedback.data??[],coachProposals:coachProposals.data??[]});
+        await mergeRemoteData({exercises:exercises.data??[],routines:routines.data??[],workouts:workouts.data??[],preference:preference.data,coachingProfiles:coachingProfiles.data??[],coachingCheckIns:coachingCheckIns.data??[],coachReviews:coachReviews.data??[],coachingRequests:coachingRequests.data??[],coachFeedback:coachFeedback.data??[],coachProposals:coachProposals.data??[],coachMemories:coachMemories.data??[],coachSummaries:coachSummaries.data??[],coachSessions:coachSessions.data??[],coachMessages:coachMessages.data??[]});
       } catch (error) {
         failed=true;
         console.error('[sync] merge failed:', errorMessage(error));

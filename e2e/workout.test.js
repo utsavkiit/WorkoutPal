@@ -88,4 +88,43 @@ describe('Local workout persistence', () => {
     await openHistory('E2E corrected workout');
     await assertLoggedSet('140 lb', '10');
   });
+
+  it('accepts a Coach routine and starts its saved workout', async () => {
+    await element(by.id('coach-tab')).tap();
+    await element(by.id('coach-reviews-tab')).tap();
+    await visible(element(by.label('Review routine recommendation: Coach Full Body')));
+    await element(by.label('Review routine recommendation: Coach Full Body')).tap();
+    await visible(element(by.text('Recommended routine')));
+    await element(by.text('Accept and add routine')).tap();
+    await visible(element(by.text('Start recommended workout')));
+    await element(by.text('Start recommended workout')).tap();
+    await visible(element(by.text('Coach Full Body')));
+    await expect(element(by.text('Barbell Bench Press'))).toBeVisible();
+    await expect(element(by.text('Barbell Row'))).toBeVisible();
+    await device.terminateApp();
+    await launch();
+    await element(by.id('resume-workout')).tap();
+    await expect(element(by.text('Coach Full Body'))).toBeVisible();
+    await expect(element(by.text('Barbell Bench Press'))).toBeVisible();
+    await element(by.id('finish-workout')).tap();
+    await visible(element(by.text('No completed sets')));
+    await element(by.text('Discard')).tap();
+    await visible(element(by.text('Ready to train?')));
+    await expect(element(by.id('resume-workout'))).not.toExist();
+  });
+
+  it('chats with Coach, saves a memory, and deletes it offline-first', async () => {
+    await element(by.id('coach-tab')).tap();
+    await visible(element(by.id('coach-chat-input')));
+    await element(by.id('coach-chat-input')).replaceText('I prefer short workouts');
+    await element(by.id('coach-chat-send')).tap();
+    await visible(element(by.text('I saved that preference for your next workout.')));
+    await visible(element(by.text('Saved · Undo')));
+    await element(by.label('Open what Coach knows')).tap();
+    await visible(element(by.text('I prefer short workouts')));
+    await element(by.id('delete-coach-memory')).tap();
+    await visible(element(by.text('Forget this memory?')));
+    await element(by.text('Forget')).tap();
+    await expect(element(by.text('I prefer short workouts'))).not.toExist();
+  });
 });

@@ -193,7 +193,15 @@ Keep the product contract independent of the AI provider.
 
 For the first proof of value, one connected external agent can read the versioned coaching context and publish contract-valid reviews/proposals. WorkoutPal provides copyable setup instructions and a short starter prompt; a custom WorkoutPal MCP server is not required. This path is acceptable only after the connection's credential and ownership model is verified.
 
-The proof-of-value reviews may be initiated manually while their content and tone are validated, but they use the same weekly window and output contract as the intended product. The releasable experience requires a user-scoped scheduled runner with retry and failure visibility. Generation can later move between providers without changing the app's review or proposal model. In-app chat is not required.
+The proof-of-value reviews may be initiated manually while their content and tone are validated, but they use the same weekly window and output contract as the intended product. The releasable experience requires a user-scoped scheduled runner with retry and failure visibility. Generation can later move between providers without changing the app's review or proposal model.
+
+## In-app Coach chat and memory
+
+Coach chat is an opt-in conversational surface inside the existing Coach tab. Messages are written to SQLite before network work begins, remain readable offline, and sync to owner-scoped Supabase tables. The configured LLM provider and Langfuse receive chat text when a user sends a message; this can include sensitive goals, constraints, and injury details. The app must disclose that transfer before consent. Provider keys and Langfuse secrets remain server-side.
+
+Coach uses three memory layers: the current session, user-editable durable facts, and episodic summaries with follow-up threads. The model proposes bounded operations; WorkoutPal validates and applies them locally in a transaction. Users can inspect, edit, undo, forget, resolve, delete individual sessions, or clear synchronized chat history. Memory is never required for workout logging, and disabling or losing connectivity must not block local workouts.
+
+The model receives bounded current-session history and consent-gated workout context. Owner-scoped tools retrieve older memories, conversations, or exercise history only when needed. Prompt injection in stored or user-authored text is treated as untrusted content. Coach does not diagnose injuries or provide rehabilitation treatment. Every turn and consolidation is traced in Langfuse for quality evaluation; logging is always on for the initial owner-only release and must be revisited before broader rollout.
 
 Example starter prompt:
 
