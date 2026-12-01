@@ -20,7 +20,22 @@ npm test
 npx expo export --platform ios
 ```
 
-The expected unit-test count is four. After dependency changes, also run `npx expo-doctor` and address all actionable SDK compatibility findings.
+The expected unit-test count is 55. After dependency changes, also run `npx expo-doctor` and address all actionable SDK compatibility findings.
+
+## Feature and PR verification checklist
+
+Before any feature PR is merged, follow the repository merge gate in `AGENTS.md` and capture the results in the Kanban Handoff:
+
+```bash
+npm run typecheck
+npm test
+npx expo export --platform ios
+npm run e2e:build:ios
+npm run e2e:ios
+git diff --check
+```
+
+The full Detox suite is the merge gate even when a targeted test passed during development. New or repaired UI behavior needs an automated journey covering the success path and the relevant recovery/error path. Device-specific changes also require the matching signed Release/iPhone check; Supabase changes require migration/RLS/ownership and sync evidence. A skipped or unavailable requirement must remain explicitly unverified, and the PR must not be merged as complete.
 
 ## Automatic feature delivery
 
@@ -101,6 +116,26 @@ xcrun devicectl device process launch \
 
 The iPhone must be unlocked, paired, in Developer Mode, and trusted. A cable is useful for initial installation; Metro can run over the same Wi-Fi afterward.
 
+## Build a standalone gym-ready app
+
+The Debug development build requires Metro. For an app that works away from the Mac, build Release so the JavaScript bundle is embedded:
+
+```bash
+LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 xcodebuild \
+  -workspace ios/WorkoutPal.xcworkspace \
+  -scheme WorkoutPal \
+  -configuration Release \
+  -destination 'id=<XCODE_DEVICE_UDID>' \
+  -derivedDataPath /private/tmp/WorkoutPalReleaseData \
+  -allowProvisioningUpdates build
+
+xcrun devicectl device install app \
+  --device <CORE_DEVICE_ID> \
+  /private/tmp/WorkoutPalReleaseData/Build/Products/Release-iphoneos/WorkoutPal.app
+```
+
+Installing over the same bundle ID upgrades the app and preserves its container; do not uninstall when workout data must be retained. If Xcode reports a missing versioned Homebrew Node path, set the ignored `ios/.xcode.env.local` to `export NODE_BINARY=/opt/homebrew/bin/node`. The phone must be unlocked before launching from `devicectl`.
+
 ## Supabase
 
 - Linked project ref: `aafxbjevyxrpgyxikxrg`.
@@ -123,6 +158,45 @@ npx supabase db query --linked --file supabase/tests/rls.sql
 ```
 
 The app logs `[sync] Supabase push and pull completed` after an authenticated round trip. Sync startup is intentionally gated on SQLite readiness and serialized to prevent nested transactions. Supabase failures are retained in the outbox and logged with their returned message.
+
+## AI Coach chat operations
+
+Deploy `coach-chat`, `coach-chat-consolidate`, and `coach-chat-feedback` with JWT verification enabled. Set `COACH_PROVIDER` (`anthropic`, `openai`, or `openrouter`), `COACH_MODEL`, the matching `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`, and `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and optional `LANGFUSE_BASE_URL` as Supabase Function secrets. OpenRouter also accepts an optional `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`); `openrouter/free` is suitable for synthetic smoke testing. Never place these values in Expo public environment variables or Git, and do not send real health or injury data through a routed free model.
+
+Replay one trace or a whole session with local, ignored Langfuse credentials:
+
+```bash
+npm run coach:replay -- <trace-id> --prompt chat-v2
+npm run coach:replay -- --session <session-id> --rolling
+```
+
+For rapid live-model iteration without rebuilding or opening the iPhone, import
+the existing signed-in device session once, then run the production request
+contract against the deployed function in non-persisting lab mode:
+
+```bash
+npm run coach:lab:auth -- --device <iphone-udid>
+npm run coach:lab
+npm run coach:lab -- --text "How should I structure tomorrow's workout?"
+npm run coach:lab -- --case no-save-greeting
+npm run coach:eval -- --repeat 1
+```
+
+Each run prints the HTTP status, latency, request size, model output, memory and
+thread operations, deterministic grade, and Langfuse trace ID. Full JSON is
+saved under the ignored `.coach-lab/runs/` directory. Lab requests still use
+normal user authentication and owner-scoped tools, but do not write chat rows.
+`coach:eval` runs every checked-in case through this live path;
+`coach:eval:fixture` retains the fast, no-network deterministic smoke runner.
+
+The evaluation cases under `evals/coach-chat/cases/` are the source of truth. Upload them and run an experiment with:
+
+```bash
+npm run coach:eval:sync
+npm run coach:eval -- --prompt chat-v1 --repeat 3
+```
+
+A fixture-only run is not a live-model baseline. Record live experiment names, hard-check results, model/provider, and prompt version in `docs/KANBAN.md` before changing prompts or tools.
 
 ## Recent fixes and remaining work
 

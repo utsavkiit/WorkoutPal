@@ -1,6 +1,7 @@
 import { CoachingContextV1 } from './context';
 import { CoachSessionSummaryV1, EpisodeIndexEntry, EpisodeThreadRef, ThreadOp, selectEpisodesForPrompt, validateThreadOps } from './episodes';
 import { CoachMemoryV1, MemoryOp, selectMemoriesForPrompt, validateMemoryOps } from './memory';
+import { CoachFactEvidenceV1, CoachMemoryEpisodeV1, retrieveCoachMemory } from './memoryPipeline';
 
 export interface ChatMessageV1 {
   id: string;
@@ -45,6 +46,7 @@ export interface ChatRequestV1 {
   messages: ChatRequestMessage[];
   context: CompactCoachingContextV1;
   memories: ReturnType<typeof selectMemoriesForPrompt>;
+  memoryRetrieval: ReturnType<typeof retrieveCoachMemory>;
   episodes: {
     recent: Omit<CoachSessionSummaryV1, 'openThreads' | 'updatedAt'>[];
     openThreads: EpisodeThreadRef[];
@@ -72,6 +74,9 @@ export const CHAT_SESSION_IDLE_MS = 30 * 60 * 1000;
 export const CHAT_MESSAGE_LIMIT = 20;
 export const CHAT_CHARACTER_LIMIT = 24_000;
 export const CHAT_MEMORY_BUDGET = 20;
+// Leave headroom below the Edge Function's 64 KiB request guard for UTF-8 text
+// and transport metadata. The request is measured again by the server.
+export const CHAT_REQUEST_CHARACTER_LIMIT = 52_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -176,6 +181,44 @@ function compactContext(context: CoachingContextV1): CompactCoachingContextV1 {
   };
 }
 
+function fitChatRequest(request: ChatRequestV1): ChatRequestV1 | null {
+  const size = () => JSON.stringify(request).length;
+  if (size() <= CHAT_REQUEST_CHARACTER_LIMIT) return request;
+
+  // Workout evidence is useful but reproducible from local structured data, so
+  // discard the oldest evidence before conversational or safety context.
+  while (request.context.workout?.evidenceWorkouts.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) {
+    request.context.workout.evidenceWorkouts.shift();
+  }
+  if (request.context.workout && size() > CHAT_REQUEST_CHARACTER_LIMIT) {
+    request.context.workout = {
+      ...request.context.workout,
+      metrics: { ...request.context.workout.metrics, exercises: [], previousExercises: [] },
+    };
+  }
+  if (request.context.workout && size() > CHAT_REQUEST_CHARACTER_LIMIT) {
+    request.context.workout = {
+      ...request.context.workout,
+      currentRoutine: request.context.workout.currentRoutine
+        ? { ...request.context.workout.currentRoutine, exercises: [] }
+        : null,
+    };
+  }
+  while (request.episodes.index.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.episodes.index.shift();
+  while (request.episodes.recent.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.episodes.recent.shift();
+  while (request.episodes.openThreads.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.episodes.openThreads.shift();
+  while (request.memoryRetrieval.trace.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.memoryRetrieval.trace.pop();
+  while (request.memories.included.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.memories.included.pop();
+  while (request.context.recentCheckIns.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.context.recentCheckIns.shift();
+  while (request.messages.length > 1 && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.messages.shift();
+  if (size() > CHAT_REQUEST_CHARACTER_LIMIT && request.messages.length) {
+    const latest = request.messages[0];
+    const overflow = size() - CHAT_REQUEST_CHARACTER_LIMIT;
+    latest.text = latest.text.slice(Math.min(latest.text.length, overflow));
+  }
+  return size() <= CHAT_REQUEST_CHARACTER_LIMIT ? request : null;
+}
+
 export function buildChatRequest(input: {
   sessionId: string;
   replyId: string;
@@ -183,27 +226,38 @@ export function buildChatRequest(input: {
   context: CoachingContextV1;
   memories: CoachMemoryV1[];
   summaries: CoachSessionSummaryV1[];
+  memoryEpisodes?: CoachMemoryEpisodeV1[];
+  factEvidence?: CoachFactEvidenceV1[];
   now: string;
   memoryBudget?: number;
 }): BuildChatRequestResult {
   if (!input.context.profile.consent.coachingEnabled) return { ok: false, errors: ['Chat requires explicit coaching consent.'] };
   const episodes = selectEpisodesForPrompt(input.summaries, input.now);
-  return {
-    ok: true,
-    value: {
+  const messages = trimMessages(input.messages, input.sessionId);
+  const query = [...messages].reverse().find((message) => message.role === 'user')?.text ?? '';
+  const memoryRetrieval = retrieveCoachMemory({ query, memories: input.memories, episodes: input.memoryEpisodes ?? [], evidence: input.factEvidence ?? [], asOf: input.now });
+  const selectedMemories = selectMemoriesForPrompt(input.memories, input.memoryBudget ?? CHAT_MEMORY_BUDGET);
+  const request: ChatRequestV1 = {
       sessionId: input.sessionId,
       replyId: input.replyId,
-      messages: trimMessages(input.messages, input.sessionId),
+      messages,
       context: compactContext(input.context),
-      memories: selectMemoriesForPrompt(input.memories, input.memoryBudget ?? CHAT_MEMORY_BUDGET),
+      // Omitted memories remain available through the server-side search tool. Sending
+      // their complete payloads (and every scored trace row) makes long-lived accounts
+      // exceed the Edge Function request limit without improving the model prompt.
+      memories: { ...selectedMemories, omitted: [] },
+      memoryRetrieval: { ...memoryRetrieval, trace: memoryRetrieval.trace.filter((item) => item.injected) },
       episodes: {
         recent: episodes.recent.map(({ openThreads: _openThreads, updatedAt: _updatedAt, ...summary }) => summary),
         openThreads: episodes.openThreads,
         index: episodes.index,
         indexOmittedCount: episodes.indexOmittedCount,
       },
-    },
   };
+  const fitted = fitChatRequest(request);
+  return fitted
+    ? { ok: true, value: fitted }
+    : { ok: false, errors: ['Coach context is too large to send. Reduce profile text and try again.'] };
 }
 
 export function validateChatResponse(input: unknown, memories: CoachMemoryV1[], summaries: CoachSessionSummaryV1[]): ChatResponseValidationResult {

@@ -19,9 +19,11 @@ import {
 import { useApp } from "../../src/context/AppContext";
 import { WeightUnit } from "../../src/types";
 import { useTheme } from "../../src/theme";
+import { useRouter } from "expo-router";
 
 export default function Settings() {
   const t = useTheme();
+  const router = useRouter();
   const { preferences, session, syncStatus, syncNow, refresh } = useApp();
   const [unit, setUnit] = useState<WeightUnit>(preferences.unit);
   const [rest, setRest] = useState(String(preferences.restSeconds));
@@ -117,6 +119,22 @@ export default function Settings() {
             <Text style={{ color: t.secondary }}>seconds</Text>
           </View>
         </Card>
+        <Text style={[styles.section, { color: t.secondary }]}>COACH</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open My Goals"
+          onPress={() => router.push("/coach/goals")}
+        >
+          <Card style={styles.coachRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: t.text }]}>My Goals</Text>
+              <Text style={{ color: t.secondary, marginTop: 3 }}>
+                Goals, constraints, privacy, and weekly review settings
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color={t.secondary} />
+          </Card>
+        </Pressable>
         <Text style={[styles.section, { color: t.secondary }]}>SYNC</Text>
         <Card>
           <View style={styles.syncRow}>
@@ -227,6 +245,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   syncRow: { flexDirection: "row", alignItems: "center", gap: 11 },
+  coachRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   statusDot: { width: 10, height: 10, borderRadius: 5 },
   email: { height: 50, borderRadius: 12, paddingHorizontal: 14, fontSize: 16 },
   foot: { fontSize: 13, lineHeight: 19, textAlign: "center", marginTop: 18 },

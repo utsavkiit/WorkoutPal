@@ -7,5 +7,6 @@ export default function TabLayout(){const t=useTheme();return <Tabs screenOption
   <Tabs.Screen name="index" options={{title:'Workout',tabBarButtonTestID:'tab-workout',tabBarIcon:({color,size})=><Ionicons name="barbell-outline" color={color} size={size}/>}}/>
   <Tabs.Screen name="routines" options={{title:'Routines',tabBarButtonTestID:'tab-routines',tabBarIcon:({color,size})=><Ionicons name="list-outline" color={color} size={size}/>}}/>
   <Tabs.Screen name="history" options={{title:'History',tabBarButtonTestID:'tab-history',tabBarIcon:({color,size})=><Ionicons name="time-outline" color={color} size={size}/>}}/>
+  <Tabs.Screen name="coach" options={{title:'Coach',tabBarButtonTestID:'tab-coach',tabBarIcon:({color,size})=><Ionicons name="sparkles-outline" color={color} size={size}/>}}/>
   <Tabs.Screen name="settings" options={{title:'Settings',tabBarButtonTestID:'tab-settings',tabBarIcon:({color,size})=><Ionicons name="settings-outline" color={color} size={size}/>}}/>
 </Tabs>}

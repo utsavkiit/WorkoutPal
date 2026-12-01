@@ -411,3 +411,34 @@ enabled = true
 # declarative_schema_path = "./schemas"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+[functions.coaching-agent]
+enabled = true
+verify_jwt = false
+import_map = "./functions/coaching-agent/deno.json"
+# Uncomment to specify a custom file path to the entrypoint.
+# Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
+entrypoint = "./functions/coaching-agent/index.ts"
+
+[functions.coach-chat]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/coach-chat/index.ts"
+
+[functions.coach-chat-consolidate]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/coach-chat-consolidate/index.ts"
+
+[functions.coach-chat-feedback]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/coach-chat-feedback/index.ts"
+
+[functions.coach-chat-replay]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/coach-chat-replay/index.ts"
+# Specifies static files to be bundled with the function. Supports glob patterns.
+# For example, if you want to serve static HTML pages in your function:
+# static_files = [ "./functions/coaching-agent/*.html" ]

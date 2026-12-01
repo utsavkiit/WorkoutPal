@@ -8,6 +8,11 @@ export interface CoachMemoryV1 {
   source: 'chat' | 'user';
   sourceTraceId: string | null;
   reviewAfter: string | null;
+  confidence?: number;
+  validFrom?: string;
+  validTo?: string | null;
+  lastConfirmedAt?: string;
+  supersedesId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
