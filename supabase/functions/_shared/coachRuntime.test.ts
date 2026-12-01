@@ -1,4 +1,4 @@
-import { getCoachModelConfig } from './coachRuntime.ts';
+import { getCoachModelConfig, normalizeCoachOutput } from './coachRuntime.ts';
 
 function environment(values: Record<string, string>) {
   return (name: string) => values[name];
@@ -19,4 +19,26 @@ Deno.test('rejects an unsupported provider instead of silently using Anthropic',
     message = error instanceof Error ? error.message : String(error);
   }
   if (message !== 'Unsupported COACH_PROVIDER: unknown') throw new Error(`Unexpected error: ${message}`);
+});
+
+Deno.test('normalizes the structured Coach operation contract', () => {
+  const output = normalizeCoachOutput({
+    reply: 'I will remember that.',
+    memoryOps: [{ type: 'save', category: 'preference', text: 'Prefers morning workouts', id: null, reviewAfter: null }],
+    threadOps: [],
+  });
+  const operation = output.memoryOps[0];
+  if (operation.type !== 'save' || operation.category !== 'preference') throw new Error('Expected normalized save operation.');
+  if ('id' in operation) throw new Error('Unused nullable fields should not reach the app contract.');
+});
+
+Deno.test('turns a hallucinated update into a valid save and normalizes its review date', () => {
+  const output = normalizeCoachOutput({
+    reply: 'I will remember that.',
+    memoryOps: [{ type: 'update', category: 'preference', text: 'Prefers morning workouts', id: 'invented', reviewAfter: '2026-12-01T12:00:00Z' }],
+    threadOps: [{ type: 'resolve_thread', summaryId: 'invented', threadId: 'invented' }],
+  }, { memories: { included: [] }, episodes: { openThreads: [] } });
+  const operation = output.memoryOps[0];
+  if (operation.type !== 'save' || operation.reviewAfter !== null) throw new Error('Expected a valid save with a normalized review date.');
+  if (output.threadOps.length) throw new Error('Unknown threads must not reach the app contract.');
 });

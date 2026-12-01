@@ -18,7 +18,10 @@
     "e2e:setup:ios": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 detox build-framework-cache",
     "ui:performance:ios": "scripts/run-ui-performance-tests.sh",
     "coach:replay": "tsx scripts/coach-chat/replay.ts",
-    "coach:eval": "tsx evals/coach-chat/run.ts",
+    "coach:lab:auth": "node --env-file-if-exists=.env --import tsx scripts/coach-chat/deviceAuth.ts",
+    "coach:lab": "node --env-file-if-exists=.env --import tsx scripts/coach-chat/lab.ts",
+    "coach:eval": "node --env-file-if-exists=.env --import tsx scripts/coach-chat/lab.ts --all",
+    "coach:eval:fixture": "tsx evals/coach-chat/run.ts",
     "coach:eval:sync": "tsx evals/coach-chat/sync.ts"
   },
   "dependencies": {

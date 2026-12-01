@@ -170,6 +170,25 @@ npm run coach:replay -- <trace-id> --prompt chat-v2
 npm run coach:replay -- --session <session-id> --rolling
 ```
 
+For rapid live-model iteration without rebuilding or opening the iPhone, import
+the existing signed-in device session once, then run the production request
+contract against the deployed function in non-persisting lab mode:
+
+```bash
+npm run coach:lab:auth -- --device <iphone-udid>
+npm run coach:lab
+npm run coach:lab -- --text "How should I structure tomorrow's workout?"
+npm run coach:lab -- --case no-save-greeting
+npm run coach:eval -- --repeat 1
+```
+
+Each run prints the HTTP status, latency, request size, model output, memory and
+thread operations, deterministic grade, and Langfuse trace ID. Full JSON is
+saved under the ignored `.coach-lab/runs/` directory. Lab requests still use
+normal user authentication and owner-scoped tools, but do not write chat rows.
+`coach:eval` runs every checked-in case through this live path;
+`coach:eval:fixture` retains the fast, no-network deterministic smoke runner.
+
 The evaluation cases under `evals/coach-chat/cases/` are the source of truth. Upload them and run an experiment with:
 
 ```bash
