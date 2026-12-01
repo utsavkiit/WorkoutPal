@@ -161,7 +161,7 @@ The app logs `[sync] Supabase push and pull completed` after an authenticated ro
 
 ## AI Coach chat operations
 
-Deploy `coach-chat`, `coach-chat-consolidate`, and `coach-chat-feedback` with JWT verification enabled. Set `COACH_PROVIDER` (`anthropic` or `openai`), `COACH_MODEL`, the matching `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and optional `LANGFUSE_BASE_URL` as Supabase Function secrets. Never place these values in Expo public environment variables or Git.
+Deploy `coach-chat`, `coach-chat-consolidate`, and `coach-chat-feedback` with JWT verification enabled. Set `COACH_PROVIDER` (`anthropic`, `openai`, or `openrouter`), `COACH_MODEL`, the matching `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`, and `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and optional `LANGFUSE_BASE_URL` as Supabase Function secrets. OpenRouter also accepts an optional `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`); `openrouter/free` is suitable for synthetic smoke testing. Never place these values in Expo public environment variables or Git, and do not send real health or injury data through a routed free model.
 
 Replay one trace or a whole session with local, ignored Langfuse credentials:
 

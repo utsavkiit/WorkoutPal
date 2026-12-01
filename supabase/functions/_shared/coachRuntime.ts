@@ -22,10 +22,30 @@ export async function requireConsent(client: any) {
   if (data?.payload?.consent?.coachingEnabled !== true) throw new Response(JSON.stringify({ error: 'Coaching consent is disabled.' }), { status: 403, headers: jsonHeaders });
 }
 
+export function getCoachModelConfig(getEnv: (name: string) => string | undefined = Deno.env.get) {
+  const provider = getEnv('COACH_PROVIDER') ?? 'anthropic';
+  if (provider === 'openrouter') {
+    const apiKey = getEnv('OPENROUTER_API_KEY');
+    if (!apiKey) throw new Error('OPENROUTER_API_KEY is not configured.');
+    return { provider, apiKey, baseURL: getEnv('OPENROUTER_BASE_URL') ?? 'https://openrouter.ai/api/v1', model: getEnv('COACH_MODEL') ?? 'openrouter/free' } as const;
+  }
+  if (provider === 'openai') {
+    const apiKey = getEnv('OPENAI_API_KEY');
+    if (!apiKey) throw new Error('OPENAI_API_KEY is not configured.');
+    return { provider, apiKey, model: getEnv('COACH_MODEL') ?? 'gpt-5-mini' } as const;
+  }
+  if (provider === 'anthropic') {
+    const apiKey = getEnv('ANTHROPIC_API_KEY');
+    if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not configured.');
+    return { provider, apiKey, model: getEnv('COACH_MODEL') ?? 'claude-sonnet-4-5' } as const;
+  }
+  throw new Error(`Unsupported COACH_PROVIDER: ${provider}`);
+}
+
 function model() {
-  const provider = Deno.env.get('COACH_PROVIDER') ?? 'anthropic';
-  if (provider === 'openai') return createOpenAI({ apiKey: Deno.env.get('OPENAI_API_KEY')! })(Deno.env.get('COACH_MODEL') ?? 'gpt-5-mini');
-  return createAnthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! })(Deno.env.get('COACH_MODEL') ?? 'claude-sonnet-4-5');
+  const config = getCoachModelConfig();
+  if (config.provider === 'anthropic') return createAnthropic({ apiKey: config.apiKey })(config.model);
+  return createOpenAI({ apiKey: config.apiKey, ...(config.provider === 'openrouter' ? { baseURL: config.baseURL } : {}) })(config.model);
 }
 
 function parseObject(text: string) {
