@@ -195,6 +195,7 @@ export function buildChatRequest(input: {
   const messages = trimMessages(input.messages, input.sessionId);
   const query = [...messages].reverse().find((message) => message.role === 'user')?.text ?? '';
   const memoryRetrieval = retrieveCoachMemory({ query, memories: input.memories, episodes: input.memoryEpisodes ?? [], evidence: input.factEvidence ?? [], asOf: input.now });
+  const selectedMemories = selectMemoriesForPrompt(input.memories, input.memoryBudget ?? CHAT_MEMORY_BUDGET);
   return {
     ok: true,
     value: {
@@ -202,8 +203,11 @@ export function buildChatRequest(input: {
       replyId: input.replyId,
       messages,
       context: compactContext(input.context),
-      memories: selectMemoriesForPrompt(input.memories, input.memoryBudget ?? CHAT_MEMORY_BUDGET),
-      memoryRetrieval,
+      // Omitted memories remain available through the server-side search tool. Sending
+      // their complete payloads (and every scored trace row) makes long-lived accounts
+      // exceed the Edge Function request limit without improving the model prompt.
+      memories: { ...selectedMemories, omitted: [] },
+      memoryRetrieval: { ...memoryRetrieval, trace: memoryRetrieval.trace.filter((item) => item.injected) },
       episodes: {
         recent: episodes.recent.map(({ openThreads: _openThreads, updatedAt: _updatedAt, ...summary }) => summary),
         openThreads: episodes.openThreads,

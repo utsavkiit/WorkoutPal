@@ -3,6 +3,7 @@ import test from 'node:test';
 import { CoachingContextV1 } from './context';
 import { CoachSessionSummaryV1 } from './episodes';
 import { CoachMemoryV1 } from './memory';
+import { CoachMemoryEpisodeV1 } from './memoryPipeline';
 import {
   CHAT_CHARACTER_LIMIT,
   CHAT_MESSAGE_LIMIT,
@@ -181,6 +182,29 @@ test('adds selected memories, recent episodes, open threads and the compact epis
     assert.deepEqual(result.value.episodes.openThreads.map((item) => item.id), ['thread-1']);
     assert.deepEqual(result.value.episodes.index.map((item) => item.id), ['summary-1']);
     assert.equal('openThreads' in result.value.episodes.recent[0], false);
+  }
+});
+
+test('does not send omitted memories or non-injected retrieval trace rows', () => {
+  const memories = Array.from({ length: 300 }, (_, index) => memory(`memory-${index}`, { text: `Preference ${index} ${'detail '.repeat(20)}` }));
+  const memoryEpisodes: CoachMemoryEpisodeV1[] = Array.from({ length: 300 }, (_, index) => ({
+    id: `episode-${index}`,
+    sessionId: `session-${index}`,
+    sourceMessageIds: [`message-${index}`],
+    text: `Episode ${index} ${'context '.repeat(20)}`,
+    salience: 3,
+    createdAt: new Date(Date.parse(now) - index * 60_000).toISOString(),
+    consolidatedAt: null,
+    archivedAt: null,
+  }));
+  const result = request({ memories, memoryEpisodes });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.value.memories.included.length, 20);
+    assert.equal(result.value.memories.omitted.length, 0);
+    assert.equal(result.value.memories.omittedCount, 280);
+    assert.equal(result.value.memoryRetrieval.trace.every((item) => item.injected), true);
+    assert.ok(JSON.stringify(result.value).length < 65_536);
   }
 });
 
