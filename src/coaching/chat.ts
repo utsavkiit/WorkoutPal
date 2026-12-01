@@ -74,6 +74,9 @@ export const CHAT_SESSION_IDLE_MS = 30 * 60 * 1000;
 export const CHAT_MESSAGE_LIMIT = 20;
 export const CHAT_CHARACTER_LIMIT = 24_000;
 export const CHAT_MEMORY_BUDGET = 20;
+// Leave headroom below the Edge Function's 64 KiB request guard for UTF-8 text
+// and transport metadata. The request is measured again by the server.
+export const CHAT_REQUEST_CHARACTER_LIMIT = 52_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -178,6 +181,44 @@ function compactContext(context: CoachingContextV1): CompactCoachingContextV1 {
   };
 }
 
+function fitChatRequest(request: ChatRequestV1): ChatRequestV1 | null {
+  const size = () => JSON.stringify(request).length;
+  if (size() <= CHAT_REQUEST_CHARACTER_LIMIT) return request;
+
+  // Workout evidence is useful but reproducible from local structured data, so
+  // discard the oldest evidence before conversational or safety context.
+  while (request.context.workout?.evidenceWorkouts.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) {
+    request.context.workout.evidenceWorkouts.shift();
+  }
+  if (request.context.workout && size() > CHAT_REQUEST_CHARACTER_LIMIT) {
+    request.context.workout = {
+      ...request.context.workout,
+      metrics: { ...request.context.workout.metrics, exercises: [], previousExercises: [] },
+    };
+  }
+  if (request.context.workout && size() > CHAT_REQUEST_CHARACTER_LIMIT) {
+    request.context.workout = {
+      ...request.context.workout,
+      currentRoutine: request.context.workout.currentRoutine
+        ? { ...request.context.workout.currentRoutine, exercises: [] }
+        : null,
+    };
+  }
+  while (request.episodes.index.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.episodes.index.shift();
+  while (request.episodes.recent.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.episodes.recent.shift();
+  while (request.episodes.openThreads.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.episodes.openThreads.shift();
+  while (request.memoryRetrieval.trace.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.memoryRetrieval.trace.pop();
+  while (request.memories.included.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.memories.included.pop();
+  while (request.context.recentCheckIns.length && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.context.recentCheckIns.shift();
+  while (request.messages.length > 1 && size() > CHAT_REQUEST_CHARACTER_LIMIT) request.messages.shift();
+  if (size() > CHAT_REQUEST_CHARACTER_LIMIT && request.messages.length) {
+    const latest = request.messages[0];
+    const overflow = size() - CHAT_REQUEST_CHARACTER_LIMIT;
+    latest.text = latest.text.slice(Math.min(latest.text.length, overflow));
+  }
+  return size() <= CHAT_REQUEST_CHARACTER_LIMIT ? request : null;
+}
+
 export function buildChatRequest(input: {
   sessionId: string;
   replyId: string;
@@ -196,9 +237,7 @@ export function buildChatRequest(input: {
   const query = [...messages].reverse().find((message) => message.role === 'user')?.text ?? '';
   const memoryRetrieval = retrieveCoachMemory({ query, memories: input.memories, episodes: input.memoryEpisodes ?? [], evidence: input.factEvidence ?? [], asOf: input.now });
   const selectedMemories = selectMemoriesForPrompt(input.memories, input.memoryBudget ?? CHAT_MEMORY_BUDGET);
-  return {
-    ok: true,
-    value: {
+  const request: ChatRequestV1 = {
       sessionId: input.sessionId,
       replyId: input.replyId,
       messages,
@@ -214,8 +253,11 @@ export function buildChatRequest(input: {
         index: episodes.index,
         indexOmittedCount: episodes.indexOmittedCount,
       },
-    },
   };
+  const fitted = fitChatRequest(request);
+  return fitted
+    ? { ok: true, value: fitted }
+    : { ok: false, errors: ['Coach context is too large to send. Reduce profile text and try again.'] };
 }
 
 export function validateChatResponse(input: unknown, memories: CoachMemoryV1[], summaries: CoachSessionSummaryV1[]): ChatResponseValidationResult {

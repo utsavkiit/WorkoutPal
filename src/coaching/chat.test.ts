@@ -7,6 +7,7 @@ import { CoachMemoryEpisodeV1 } from './memoryPipeline';
 import {
   CHAT_CHARACTER_LIMIT,
   CHAT_MESSAGE_LIMIT,
+  CHAT_REQUEST_CHARACTER_LIMIT,
   ChatMessageV1,
   buildChatRequest,
   currentSessionId,
@@ -205,6 +206,28 @@ test('does not send omitted memories or non-injected retrieval trace rows', () =
     assert.equal(result.value.memories.omittedCount, 280);
     assert.equal(result.value.memoryRetrieval.trace.every((item) => item.injected), true);
     assert.ok(JSON.stringify(result.value).length < 65_536);
+  }
+});
+
+test('hard-caps requests when structured workout context is very large', () => {
+  const oversized = context();
+  oversized.evidenceWorkouts = Array.from({ length: 20 }, (_, index) => ({
+    id: `workout-${index}`,
+    name: `Workout ${index}`,
+    startedAt: now,
+    endedAt: now,
+    durationMinutes: 60,
+    exercises: Array.from({ length: 40 }, (_, exerciseIndex) => ({
+      exerciseId: `exercise-${exerciseIndex}`,
+      exerciseName: `Exercise ${exerciseIndex} ${'detail '.repeat(30)}`,
+      sets: Array.from({ length: 10 }, () => ({ reps: 10, weight: 100, completed: true })),
+    })),
+  })) as CoachingContextV1['evidenceWorkouts'];
+  const result = request({ context: oversized, messages: [message('large', { text: 'question '.repeat(3_000) })] });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.ok(JSON.stringify(result.value).length <= CHAT_REQUEST_CHARACTER_LIMIT);
+    assert.equal(result.value.messages.at(-1)?.id, 'large');
   }
 });
 

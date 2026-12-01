@@ -3,6 +3,19 @@ import { makeId } from '../data/id';
 import { applyCoachChatResponse, applyCoachConsolidation, getCoachingContext, listCoachChatMessages, listCoachFactEvidence, listCoachMemories, listCoachMemoryEpisodes, listCoachSessionSummaries, listUnconsolidatedCoachSessions, markCoachMessageFailed, recordCoachConsolidationFailure, savePendingCoachTurn } from '../data/database';
 import { supabase } from '../data/supabase';
 
+async function coachFunctionError(error: unknown) {
+  const context = (error as { context?: unknown } | null)?.context;
+  if (context instanceof Response) {
+    try {
+      const body = await context.clone().json() as { error?: unknown };
+      if (typeof body.error === 'string' && body.error.trim()) return new Error(body.error);
+    } catch {
+      // Fall through to the SDK error when the response is not JSON.
+    }
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 export async function sendCoachMessage(text: string, forceNewSession = false) {
   const createdAt = new Date().toISOString(); const messages = await listCoachChatMessages(200); const sessionId = forceNewSession ? makeId() : currentSessionId(messages.at(-1) ?? null, createdAt, makeId);
   const turn = preparePendingTurn({ sessionId, text: text.trim(), createdAt, makeMessageId: makeId, makeReplyId: makeId }); await savePendingCoachTurn(turn);
@@ -11,7 +24,7 @@ export async function sendCoachMessage(text: string, forceNewSession = false) {
     const request = buildChatRequest({ sessionId, replyId: turn.replyId, messages: nextMessages, context, memories, summaries, memoryEpisodes, factEvidence, now: createdAt }); if (!request.ok) throw new Error(request.errors.join(' '));
     let raw: unknown;
     if (process.env.EXPO_PUBLIC_E2E_FIXTURES === '1') raw = { reply: 'I saved that preference for your next workout.', memoryOps: [{ type: 'save', category: 'preference', text: text.trim() }], threadOps: [], traceId: 'e2e-trace' };
-    else { if (!supabase) throw new Error('Sign in and connect to use Coach chat.'); const result = await supabase.functions.invoke('coach-chat', { body: request.value }); if (result.error) throw result.error; raw = result.data; }
+    else { if (!supabase) throw new Error('Sign in and connect to use Coach chat.'); const result = await supabase.functions.invoke('coach-chat', { body: request.value }); if (result.error) throw await coachFunctionError(result.error); raw = result.data; }
     const response = validateChatResponse(raw, memories, summaries); if (!response.ok) throw new Error(response.errors.join(' '));
     await applyCoachChatResponse({ userMessageId: turn.userMessage.id, replyId: turn.replyId, sessionId, response: response.value }); return response.value;
   } catch (error) { await markCoachMessageFailed(turn.userMessage.id); throw error; }
