@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createClient, Session } from '@supabase/supabase-js';
 import cases from '../../evals/coach-chat/cases/core.json';
 import { deterministicGrade } from '../../evals/coach-chat/graders';
 import { buildCoachLabRequest, CoachLabCase } from '../../src/coaching/lab';
@@ -20,11 +19,12 @@ const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 if (!url || !publishableKey) throw new Error('EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY are required.');
 
 const authPath = resolve('.coach-lab/session.json');
-const stored = JSON.parse(readFileSync(authPath, 'utf8')) as Pick<Session, 'access_token' | 'refresh_token'>;
-const client = createClient(url, publishableKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-const { data: authData, error: authError } = await client.auth.setSession(stored);
-if (authError || !authData.session) throw new Error(`Coach lab authentication failed: ${authError?.message ?? 'no session'}. Re-run coach:lab:auth.`);
-writeFileSync(authPath, JSON.stringify({ access_token: authData.session.access_token, refresh_token: authData.session.refresh_token }), { mode: 0o600 });
+const stored = JSON.parse(readFileSync(authPath, 'utf8')) as { access_token?: string; expires_at?: number };
+if (!stored.access_token) throw new Error('Coach lab authentication is missing. Re-run coach:lab:auth.');
+const tokenPayload = JSON.parse(Buffer.from(stored.access_token.split('.')[1], 'base64url').toString('utf8')) as { exp?: number };
+if (!tokenPayload.exp || tokenPayload.exp * 1000 <= Date.now()) {
+  throw new Error('Coach lab authentication expired. Open WorkoutPal, then re-run coach:lab:auth.');
+}
 
 const requestedCase = value('--case');
 const text = value('--text');
@@ -46,7 +46,7 @@ for (let run = 1; run <= repeat; run += 1) {
     const response = await fetch(`${url}/functions/v1/coach-chat`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${authData.session.access_token}`,
+        authorization: `Bearer ${stored.access_token}`,
         apikey: publishableKey,
         'content-type': 'application/json',
         'x-workoutpal-coach-lab': '1',
@@ -83,6 +83,7 @@ for (let run = 1; run <= repeat; run += 1) {
       console.log(`\n[${response.ok ? 'HTTP ' + response.status : 'ERROR ' + response.status}] ${testCase.id} · ${result.elapsedMs} ms · ${result.requestBytes} bytes`);
       if (result.traceId) console.log(`trace: ${result.traceId}`);
       if (result.diagnostics?.traceDelivery) console.log(`trace delivery: ${result.diagnostics.traceDelivery.ok ? 'OK' : `FAILED (${result.diagnostics.traceDelivery.status ?? 'network'})`}`);
+      if (result.diagnostics?.traceRetrieval) console.log(`trace retrieval: ${result.diagnostics.traceRetrieval.ok ? `OK (${result.diagnostics.traceRetrieval.attempts} attempt${result.diagnostics.traceRetrieval.attempts === 1 ? '' : 's'})` : `FAILED (${result.diagnostics.traceRetrieval.status ?? 'network'})`}`);
       if (result.reply) console.log(`reply: ${result.reply}`);
       console.log(`memoryOps: ${JSON.stringify(result.memoryOps)}`);
       console.log(`threadOps: ${JSON.stringify(result.threadOps)}`);

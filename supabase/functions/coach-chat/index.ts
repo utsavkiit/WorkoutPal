@@ -1,4 +1,4 @@
-import { authenticatedClient, flushLangfuse, requireConsent, respond, runCoachModel } from '../_shared/coachRuntime.ts';
+import { authenticatedClient, flushLangfuse, requireConsent, respond, runCoachModel, verifyLangfuseTrace } from '../_shared/coachRuntime.ts';
 
 Deno.serve(async (request) => {
   const startedAt = Date.now();
@@ -20,12 +20,13 @@ Deno.serve(async (request) => {
       const { error } = await client.from('coach_chat_messages').upsert(rows); if (error) console.error('message recovery upsert failed', error.message);
     }
     const traceDelivery = await flushLangfuse({ traceId: output.traceId, userId: user.id, sessionId: body.sessionId, kind: 'coach-chat', input: body, output });
+    const traceRetrieval = labMode && traceDelivery.ok ? await verifyLangfuseTrace(output.traceId) : null;
     return respond({
       reply: output.reply,
       memoryOps: output.memoryOps ?? [],
       threadOps: output.threadOps ?? [],
       traceId: output.traceId,
-      ...(labMode ? { diagnostics: { elapsedMs: Date.now() - startedAt, usage: output.usage ?? null, persisted: false, traceDelivery } } : {}),
+      ...(labMode ? { diagnostics: { elapsedMs: Date.now() - startedAt, usage: output.usage ?? null, persisted: false, traceDelivery, traceRetrieval } } : {}),
     });
   } catch (error) { if (error instanceof Response) return error; console.error(error); return respond({ error: error instanceof Error ? error.message : 'Coach failed.' }, 500); }
 });
