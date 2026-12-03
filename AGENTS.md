@@ -1,17 +1,16 @@
 # WorkoutPal agent guidance
 
-WorkoutPal is an iPhone-first, offline-first strength logger. Read `README.md` and `docs/DEVELOPMENT_HANDOFF.md` when setup or operational details are needed.
+WorkoutPal is an iPhone-first, offline-first strength logger. Read `README.md` and `docs/DEVELOPMENT.md` when setup or operational details are needed.
 
 ## Task board (kanban-md)
 
-Tasks live on a [kanban-md](https://antopolskiy.github.io/kanban-md/) board **outside this repo** at `~/kanban/workoutpal`. It is the single source of truth for priorities, tasks, acceptance criteria, and handoffs. Do not recreate `docs/KANBAN.md` or put task tracking in repo files.
+Tasks live on a [kanban-md](https://antopolskiy.github.io/kanban-md/) board **outside this repo** at `~/kanban/workoutpal`. It is the single source of truth for priorities, tasks, acceptance criteria, and validation results. Do not recreate `docs/KANBAN.md` or put task tracking in repo files.
 
 - Setup: `brew install antopolskiy/tap/kanban-md`. The repo root has a git-ignored `kanban` symlink to the board, so plain `kanban-md …` works from the repo root. If the symlink is missing, recreate it with `ln -s ~/kanban/workoutpal kanban`, or pass `--dir ~/kanban/workoutpal` to every command.
 - Columns: `backlog` → `ready` → `in-progress` → `verify` → `done` (and `archived`). Use `verify` for unfinished checks. When a task needs external input or access, mark it with `kanban-md edit ID --block "exact unblock action"` and clear it with `--unblock`.
 - Task titles keep their legacy IDs (WP-*, QA-*, OPS-*, AIC-*, CC-*). The CLI uses the numeric `id`. AIC-* tasks are children of WP-032 and CC-* tasks are children of WP-033. Dependencies are `depends_on`; priority alone is not a dependency.
 - Start of a session: `kanban-md board`, then `kanban-md list --status in-progress,verify,ready --compact` and `kanban-md show ID`. Follow the user's scope. Otherwise take the first `ready` task (`kanban-md list --status ready --unblocked`) or promote an unblocked backlog task.
 - One agent works at a time, and one task is active. Move it with `kanban-md move ID in-progress`, and so on. The task body is its acceptance criteria. Create new tasks with `kanban-md create "PREFIX-NNN Title" --status backlog --tags … --body "acceptance criteria"`, adding `--parent`/`--depends-on` where they apply.
-- Before stopping, record the handoff in the task: `kanban-md edit ID -t --append-body "Handoff: state, files/decisions, validation evidence, blockers, exact next action"`. Then move the task to `verify` or `done`, or leave it `in-progress`. Keep handoffs short and current; do not keep a session log.
 - `done` requires the acceptance criteria and the applicable checks below. Mark a task done with `kanban-md move ID done`.
 - The board directory is its own git repo. Commit board changes at the end of a session: `git -C ~/kanban/workoutpal add -A && git -C ~/kanban/workoutpal commit -m "<summary>"`. The pre-migration Markdown boards are kept read-only in `~/kanban/workoutpal/legacy/`.
 - Use `kanban-md tui` to browse the board interactively. `kanban-md --help` lists all commands.
@@ -19,7 +18,7 @@ Tasks live on a [kanban-md](https://antopolskiy.github.io/kanban-md/) board **ou
 ## Shared acceptance
 
 - Persistence changes must preserve existing records and cover SQLite upgrades, outbox payloads, remote migrations, and merge behavior as applicable. Relevant flows must work offline, after restart, and after sync. Keep advanced fields optional.
-- Record actual results and pending device checks in the task's handoff. A task with required checks still unverified stays in `verify`.
+- Record actual validation results and pending device checks on the task. A task with required checks still unverified stays in `verify`.
 
 ## End-to-end feature delivery
 
@@ -33,6 +32,7 @@ Before editing feature files:
 
 ## Architecture
 
+- `docs/ARCHITECTURE.md` is the canonical description of the implemented system and Coach chat data flows. Read it before architecture work. Update it in the same PR whenever a change affects components, trust boundaries, request/response contracts, persistence or sync, local/remote schema, Supabase Auth/RLS/Edge Functions, LLM tools/providers, memory retrieval or consolidation, Langfuse/evals/replay, failure recovery, or validation topology. Keep it implementation-accurate and label unimplemented roadmap behavior explicitly.
 - Expo SDK 54, React Native, TypeScript, Expo Router, and a committed native iOS project.
 - SQLite is the immediate source of truth; Supabase Auth/Postgres sync through a durable outbox.
 - Key paths: `app/` for screens, `src/data/database.ts` for SQLite, `src/data/sync.ts` for Supabase, and `src/context/AppContext.tsx` for lifecycle state.
@@ -51,7 +51,7 @@ Before editing feature files:
 
 ## Feature delivery and merge gate
 
-Every feature or behavior change must be verified before it is described as complete or merged. Add or update regression coverage for the changed behavior and record exact evidence in the task's handoff on the kanban-md board.
+Every feature or behavior change must be verified before it is described as complete or merged. Add or update regression coverage for the changed behavior and record exact evidence on the kanban-md task.
 
 Required local checks for every feature:
 
@@ -60,7 +60,7 @@ Required local checks for every feature:
 3. Exercise the exact success journey introduced or repaired and its important failure/recovery path. Add stable accessibility labels or test IDs; do not replace assertions with sleeps or disabled synchronization.
 4. For physical-device behavior—offline use, notifications, backgrounding, signing, standalone launch, or accessibility—install the signed Release app on the iPhone and perform the applicable checks.
 5. For Supabase changes, verify migration parity, RLS and ownership boundaries, rollback-safe database tests, and authenticated sync as applicable. Preserve local-first writes.
-6. Review the final diff for unrelated or generated files and credentials, then append the task handoff on the board with results, blockers, and the exact next action.
+6. Review the final diff for unrelated or generated files and credentials, then record validation results and any blockers on the task.
 
 Required delivery sequence after local checks pass:
 

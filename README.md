@@ -12,7 +12,9 @@ LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install --project-directory=ios
 npx expo start --dev-client --lan
 ```
 
-Build and install from `ios/WorkoutPal.xcworkspace`, or run the documented `xcodebuild` commands in [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md). Keep Metro running while testing JavaScript and TypeScript changes on the phone.
+Build and install from `ios/WorkoutPal.xcworkspace`, or run the documented `xcodebuild` commands in the [development guide](docs/DEVELOPMENT.md). Keep Metro running while testing JavaScript and TypeScript changes on the phone.
+
+See [the architecture reference](docs/ARCHITECTURE.md) for Coach chat, memory, authentication, sync, tracing, and testing flows.
 
 The app works immediately in local-only mode. Copy `.env.example` to `.env` to enable authentication and synchronization:
 
