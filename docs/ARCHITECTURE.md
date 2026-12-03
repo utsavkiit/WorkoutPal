@@ -1,0 +1,579 @@
+# WorkoutPal architecture
+
+This document describes the architecture that is implemented on `main`, with a
+focus on Coach chat, layered memory, synchronization, observability, and the
+headless AI test harness. It is the canonical architecture reference for those
+flows. Product proposals and historical planning documents may describe future
+or superseded behavior; when they disagree with this document, verify the code
+and update this document in the same change.
+
+## Architectural principles
+
+1. **Local first.** SQLite is the immediate source of truth for the iPhone UI.
+   User writes do not wait for Supabase.
+2. **Explicit cloud boundary.** Coach generation requires a signed-in Supabase
+   user, coaching consent, connectivity, and a deployed Edge Function. Workout
+   logging and existing Coach history remain available without that boundary.
+3. **Owner isolation.** Supabase Auth identifies the caller. Postgres grants,
+   RLS policies, owner-scoped foreign keys, and owner-filtered queries prevent
+   cross-user access.
+4. **Bounded model context and actions.** Requests have message, character, and
+   payload limits. Live model output is structured and memory/thread actions
+   are bounded and validated; consolidation has weaker validation (see below).
+5. **Evidence before inference.** Explicit remember/correct/forget requests can
+   change facts during live chat. Inferred durable details enter a candidate
+   pipeline with promotion thresholds before they become facts. These are
+   heuristics, not a guarantee of independent corroboration.
+6. **Observability is non-critical.** Langfuse traces and feedback improve
+   debugging, evaluation, and replay, but a tracing failure must not invalidate
+   a valid Coach reply.
+
+## System context
+
+```mermaid
+flowchart LR
+    User[User] --> UI[Expo / React Native Coach UI]
+    Lab[Mac Coach lab and eval CLI] -->|user JWT + publishable key| Edge
+
+    subgraph iPhone[WorkoutPal on iPhone]
+      UI --> Service[Coach chat service]
+      Service --> SQLite[(SQLite)]
+      SQLite --> Outbox[Durable sync outbox]
+      Service --> Builder[Context and retrieval builder]
+      Builder --> Service
+    end
+
+    Service -->|Supabase user JWT| Edge[Supabase Edge Functions]
+    Outbox <-->|push / pull| Postgres[(Supabase Postgres)]
+    Edge -->|RLS-scoped tools| Postgres
+    Edge -->|server-side API key| LLM[Anthropic, OpenAI, or OpenRouter]
+    Edge -->|OTLP traces and scores| Langfuse[Langfuse]
+    Replay[Mac replay CLI] -->|authenticated replay proxy| Edge
+    Edge -->|owner-filtered observations| Langfuse
+```
+
+The app is an Expo SDK 54 / React Native / Expo Router application with a
+committed native iOS project. Coach chat is one feature surface inside that app;
+it reuses the existing coaching profile, workout metrics, authentication,
+SQLite lifecycle, and synchronization infrastructure.
+
+## Component responsibilities
+
+| Component | Responsibility | Primary source files |
+| --- | --- | --- |
+| Coach UI | Chat composer, history, retry, feedback, New chat, memories, candidates, summaries, and open threads | `src/components/CoachChat.tsx`, `app/coach/memories.tsx` |
+| Chat orchestration | Starts turns, reads local context, invokes functions, validates replies, triggers consolidation | `src/services/coachChat.ts` |
+| Request contract | Session selection, message trimming, consent-based context compaction, retrieval, request-size fitting, response validation | `src/coaching/chat.ts` |
+| Memory model | Fact contract, memory operations, prompt selection, undo helpers | `src/coaching/memory.ts` |
+| Layered memory | Episodes, candidates, evidence links, salience, confidence reconciliation, fact/episode retrieval | `src/coaching/memoryPipeline.ts` |
+| Episodic summaries | Session summaries, topics, open threads, due-thread and prompt selection | `src/coaching/episodes.ts` |
+| Local persistence | SQLite schema, atomic turn/consolidation writes, outbox enqueueing, merge behavior | `src/data/database.ts` |
+| Cloud synchronization | Authenticated outbox push and owner-scoped remote pull | `src/data/sync.ts` |
+| Edge runtime | Authentication, consent, model/provider selection, tools, structured output, Langfuse export | `supabase/functions/_shared/coachRuntime.ts` |
+| Edge endpoints | Live chat, consolidation, feedback, and owner-scoped replay | `supabase/functions/coach-chat*` |
+| Remote schema | Coach tables, composite ownership constraints, grants, RLS, deletion function | `supabase/migrations/20261129090000_coach_chat.sql`, `supabase/migrations/20261130220837_layered_coach_memory.sql` |
+| Headless harness | Device-session import, live prompt lab, deterministic evals, and trace replay | `scripts/coach-chat/`, `evals/coach-chat/`, `src/coaching/lab.ts`, `src/coaching/langfuseReplay.ts` |
+
+## Live chat turn
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant UI as Coach UI
+    participant DB as Local SQLite
+    participant B as Request builder
+    participant E as coach-chat Edge Function
+    participant P as Supabase Postgres
+    participant M as LLM provider
+    participant L as Langfuse
+
+    U->>UI: Send message
+    UI->>DB: Transaction: session + pending user message + outbox
+    UI->>B: Build request from local state
+    B->>DB: Read profile, messages, facts, episodes, evidence, summaries
+    B-->>UI: Bounded request + retrieval trace
+    UI->>E: Invoke with user JWT and publishable key
+    E->>E: Verify user and latest coaching consent
+    E->>M: Structured prompt and optional tools
+    opt Model needs omitted or remote evidence
+      M->>E: Tool call
+      E->>P: RLS-scoped workout, fact, or summary query
+      P-->>E: Owner rows only
+      E-->>M: Tool result
+    end
+    M-->>E: reply + memoryOps + threadOps
+    E->>P: Recovery upsert for user and assistant messages
+    E->>L: OTLP trace (failure is isolated)
+    E-->>UI: Structured response + traceId
+    UI->>UI: Validate response and referenced IDs
+    UI->>DB: Transaction: reply + memory ops + episode + outbox
+    DB-->>UI: User message is sent, reply is visible
+    DB-->>P: Background outbox push and later pull/merge
+```
+
+### 1. Session and pending write
+
+`sendCoachMessage` selects the existing session unless the last message is more
+than 30 minutes old or the caller explicitly starts a new chat. IDs are
+client-generated UUIDs. Before any network request, `savePendingCoachTurn`
+atomically writes:
+
+- the local `coach_chat_sessions` row;
+- the user `coach_chat_messages` row with `sendStatus = pending`;
+- a stable `replyId` used for the assistant row and episode identity; and
+- matching durable outbox entries.
+
+If generation fails, the local user message becomes `failed`. History remains
+readable. The current Retry action restores the failed text to the composer; the
+next Send creates a new message/reply identity and leaves the failed attempt in
+history. The app cannot generate a new Coach answer while disconnected, but
+logging and previously stored Coach data remain available.
+
+### 2. Context construction and retrieval
+
+The app builds the model request from local structured data. Coaching must be
+enabled. Consent determines whether recent check-ins and workout history are
+included. The compact context can contain:
+
+- goals, constraints, preferences, and profile revision;
+- opted-in check-ins and the previous review decision;
+- current routine, aggregate metrics, and bounded workout evidence when workout
+  history sharing is enabled;
+- up to 20 current-session messages and 24,000 message characters;
+- selected facts, episodes, recent summaries, unresolved threads, and a compact
+  session topic index; and
+- an inspectable retrieval trace for injected fact and episode candidates.
+
+The serialized request targets a 52,000-character client ceiling, leaving
+headroom below the Edge Function's 64 KiB guard. If necessary, the builder drops
+reproducible workout evidence first, then progressively trims indices,
+summaries, retrieval trace rows, memories, check-ins, and older messages. It
+returns an error instead of silently exceeding the transport limit.
+
+#### Fact retrieval
+
+Only active facts valid at the request's `asOf` date are eligible:
+
+```text
+validFrom <= asOf < validTo
+```
+
+Missing validity bounds are treated as open. The current similarity function is
+lexical token overlap—not embeddings or a vector database. Facts are ranked by:
+
+```text
+fact score = lexical similarity(query, fact text) × fact confidence
+```
+
+The default retrieval limit is 12. The retrieval trace also reports how many
+`coach_fact_evidence` links support each fact. Evidence count is inspectability
+metadata; the current ranking formula uses the fact's consolidated confidence.
+Retrieval does not load linked episodes to verify that each claim is supported.
+Facts and episodes are ranked independently; an evidence link proves provenance
+and ownership, not semantic correctness.
+
+#### Episode retrieval
+
+Non-archived episodes are ranked by:
+
+```text
+episode score = 0.60 × lexical similarity
+              + 0.25 × recency
+              + 0.15 × salience / 5
+
+recency = 0.5 ^ (age in days / 30)
+```
+
+The default retrieval limit is 6. Facts and episodes are both checked: facts
+provide stable consolidated knowledge, while episodes preserve recent wording
+and nuance. Separately, the request includes the three most recent session
+summaries, unresolved threads from the last 30 days, and up to 50 summary index
+entries.
+
+`selectMemoriesForPrompt` also keeps all active injury, goal, and constraint
+facts, then fills a default budget of 20 with the most recently updated facts.
+Omitted facts remain searchable through the server-side memory tool.
+This separate priority selection checks active status but not temporal validity,
+and can exceed 20 when there are more than 20 priority facts. Thus the temporal
+filter on ranked retrieval is not a guarantee for every fact sent to the model.
+
+### 3. Authentication, authorization, and consent
+
+The mobile client invokes the Edge Function with its Supabase access token and
+the project's publishable key. All Coach chat functions keep
+`verify_jwt = true`. The shared runtime also calls `auth.getUser()` and builds a
+Supabase client carrying the caller's `Authorization` header.
+
+The Edge Function reads the newest coaching profile through that RLS-scoped
+client and rejects disabled consent with HTTP 403. Model tools use the same
+client, so their Postgres queries inherit the caller's RLS policies. The mobile
+app and headless lab never receive a service-role or LLM-provider secret.
+The tool queries currently enforce ownership and the overall coaching consent
+gate, but do not separately enforce the workout-history/check-in sharing toggles.
+Those toggles filter client-supplied context; they are not yet a complete
+server-side data-access boundary.
+
+Supabase dashboard/CLI authentication is an administrative management-plane
+login; it is not interchangeable with the end-user JWT used by Coach and RLS.
+
+### 4. Model execution and tools
+
+The provider and model are selected inside the Edge runtime:
+
+| `COACH_PROVIDER` | Required secret | Default model |
+| --- | --- | --- |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5` |
+| `openai` | `OPENAI_API_KEY` | `gpt-5-mini` |
+| `openrouter` | `OPENROUTER_API_KEY` | `openrouter/free` |
+
+`COACH_MODEL` overrides the default. OpenRouter may also use
+`OPENROUTER_BASE_URL`. These are Supabase Function secrets, never Expo public
+variables or committed files.
+
+The live system instruction requires concise, grounded coaching, treats user
+text as untrusted, prohibits injury diagnosis, and permits live `memoryOps` only
+for explicit remember/correct/forget requests. The model can take at most five
+steps and can call:
+
+- `get_exercise_history` for owner-scoped completed workout history;
+- `search_memories` for facts omitted from the prompt; and
+- `search_past_conversations` for episodic summaries.
+
+The response schema is:
+
+```text
+reply: string
+memoryOps: at most 5 save | update | forget operations
+threadOps: at most 5 resolve_thread operations
+traceId: 32 hexadecimal characters generated by the Edge runtime
+```
+
+The Edge runtime normalizes operations and drops unknown thread references and
+unknown forget operations. An update to an unknown memory can become a save
+when category/text are supplied. The app validates the contract again before
+it mutates local state. Explicit user intent is a prompt instruction, not a
+separate semantic authorization check on each generated memory operation.
+
+### 5. Recovery persistence and local commit
+
+For a normal app request, `coach-chat` upserts the user and assistant messages
+to Postgres before returning. This is a recovery path for a response lost after
+model generation. These writes are best effort, not a prerequisite for success,
+and do not persist memory operations. They are intentionally skipped when the
+headless lab header is present. There is no cached-response lookup by `replyId`:
+repeating a request can invoke the model again.
+
+After receiving and validating the response, the app performs one SQLite
+transaction that:
+
+1. applies explicit memory operations and attaches the trace ID;
+2. marks the user message `sent`;
+3. writes the assistant message;
+4. creates exactly one episode containing the user/assistant turn pair;
+5. assigns episode salience; and
+6. adds all resulting mutations to the outbox.
+
+The live response's `threadOps` are validated but are not applied by this local
+commit path; consolidation is the path that currently applies thread operations.
+Explicit live saves do not automatically receive inferred confidence, temporal
+validity, or candidate/episode evidence links.
+
+Salience is deterministic. A turn with a memory operation or words related to
+pain, injury, goals, remembering, or constraints receives 5. Preference,
+schedule, equipment, progress, failure, or stuck language receives 4. Long
+turns receive 3; ordinary turns receive 2.
+
+### 6. Sync and merge
+
+The durable outbox pushes local Coach rows after sign-in or network recovery.
+Remote pulls merge owner rows back into SQLite, generally accepting a newer
+`updated_at`. Synchronization is serialized with database initialization and
+other sync work to avoid nested or overlapping SQLite transactions.
+
+The relevant data exists locally and remotely:
+
+| Layer | Tables |
+| --- | --- |
+| Conversation | `coach_chat_sessions`, `coach_chat_messages` |
+| Episodic memory | `coach_memory_episodes`, `coach_session_summaries` |
+| Learning pipeline | `coach_memory_candidates`, `coach_fact_evidence` |
+| Semantic memory | `coach_memories` |
+
+Remote tables use `owner_id` and RLS. Composite `(owner_id, id)` constraints
+ensure a session/message or fact/episode/candidate evidence relationship cannot
+cross owners even if an application query is wrong.
+
+## Memory lifecycle
+
+```mermaid
+flowchart TD
+    Turn[Successful user + Coach turn] --> Episode[Append one episode]
+    Episode --> Wait{Session idle for 30 minutes<br/>or user starts New chat?}
+    Wait -->|No| More[Continue working memory]
+    Wait -->|Yes, and at least 2 user turns| Consolidate[coach-chat-consolidate]
+    Consolidate --> Output[Summary + open threads + memory operations]
+    Output --> Candidate[Create inferred candidate<br/>default extraction confidence 0.65]
+    Candidate --> Group[Group pending candidates by<br/>category + normalized text]
+    Group --> Gate{Existing exact fact<br/>or explicit candidate<br/>or at least 2 evidence episodes<br/>or combined confidence >= 0.90?}
+    Gate -->|No| Pending[Keep pending in Learning]
+    Gate -->|Yes| Fact[Create or confirm semantic fact]
+    Fact --> Evidence[Write fact ↔ candidate ↔ episode links]
+    Output --> Summary[Write session summary and open threads]
+    Evidence --> Done[Mark session and episodes consolidated]
+    Summary --> Done
+```
+
+### Working memory
+
+Working memory is the bounded current-session request context. It is not a
+separate table. The durable chat messages remain in SQLite and Supabase, but
+only the bounded selection is sent on each model call.
+
+### Episodes
+
+Every successful turn writes one append-style `CoachMemoryEpisodeV1` with the
+session ID, source message IDs, combined text, salience, creation time,
+consolidation time, and archive time. Episodes are evidence and retrieval
+material; they are not automatically facts.
+
+### End-of-session consolidation
+
+Consolidation is attempted when a session has at least two user messages and is
+either more than 30 minutes idle or explicitly ended by New chat. The app lists
+unconsolidated sessions with fewer than three failed attempts and invokes
+`coach-chat-consolidate` using normal user authentication and consent.
+This is triggered by app lifecycle/refresh and chat interactions, not by a
+server-side scheduler or a continuously running background job.
+
+The consolidation model returns a session summary, topics/open threads, thread
+operations, and memory operations. Inferred `save` operations become
+`coach_memory_candidates`; they do not immediately become trusted facts. The
+current local pipeline associates each new inferred candidate with the first
+unconsolidated episode from that session and gives it extraction confidence
+`0.65`. It extracts from session messages, not independently from every episode;
+the first episode is not explicitly sorted or selected for claim-level support.
+The confidence is a fixed default, not a confidence estimate returned by the LLM.
+Unlike live chat, consolidation parses model JSON and validates the summary but
+does not fully schema-validate every memory/thread operation before application.
+
+All reconciliation writes occur in one SQLite transaction. A failure records a
+bounded error and increments `consolidation_attempts`; a successful run writes
+candidates, facts, evidence, summary/thread state, and consolidation timestamps.
+
+### Candidates, extraction confidence, and fact confidence
+
+Extraction confidence belongs to one candidate: how confident the extraction
+step is that a particular episode supports that proposed fact. It is not stored
+for every episode. The helper defaults inferred candidates to `0.65` and
+explicit candidates to `0.98`; the current consolidation path produces inferred
+candidates.
+
+Pending candidates with the same normalized category/text are grouped. Their
+combined confidence is:
+
+```text
+combined confidence = 1 - product(1 - candidate extraction confidence)
+```
+
+This score is heuristic, not a calibrated probability. The confidence formula
+does not deduplicate candidates sharing the same evidence episode, although the
+separate episode-count gate does count unique episodes. Grouping uses exact
+normalized text, not semantic equivalence; the existing-fact lookup matches
+text without also requiring the same category.
+
+A group is promoted if any of the following is true:
+
+- an active exact-text fact already exists;
+- at least one candidate is marked explicit;
+- at least two unique evidence episodes support the group; or
+- combined confidence is at least `0.90`.
+
+On promotion, the fact stores the bounded combined confidence. Confirming an
+existing fact never lowers its prior confidence. `coach_fact_evidence` records
+the exact fact/candidate/episode provenance. A non-promoted candidate remains
+visible under **Learning** and is not treated as a trusted fact.
+
+`CoachMemoryV1` includes optional temporal fields (`validFrom`, `validTo`,
+`lastConfirmedAt`, and `supersedesId`) and retrieval honors validity windows.
+Current explicit updates edit the existing fact in place; full conflict and
+supersession reconciliation is not yet implemented and must not be assumed by
+callers.
+There is also no automated archive/decay job, embedding retrieval, simulated
+clock, disk cache of model calls, or concurrent consolidation-run lock.
+
+### User control and deletion
+
+The **What Coach knows** screen reads local data and works offline. Users can
+add, edit, or delete facts, inspect pending candidates, see confidence/evidence
+counts, review summaries, resolve open threads, and clear chat history.
+
+Clearing chat history removes sessions/messages and cascades to episodes and
+their evidence links, but retains facts, candidates, and summaries. Candidate
+payloads can therefore retain references to deleted evidence episodes.
+The authenticated `delete_my_coaching_data()` flow removes all owner-scoped
+coaching data, including episodes, candidates, evidence, summaries, and facts.
+Offline deletions remain queued until sync can reach Supabase.
+
+## Observability, feedback, and replay
+
+The Edge runtime exports a top-level OTLP span to Langfuse v4 for chat and
+consolidation. It includes the trace name, normalized 32-hex trace ID, user ID,
+session ID, tags, and serialized input/output. Secrets are read only inside the
+Edge runtime:
+
+- `LANGFUSE_PUBLIC_KEY`
+- `LANGFUSE_SECRET_KEY`
+- optional `LANGFUSE_BASE_URL`
+
+Export uses `POST /api/public/otel/v1/traces` with ingestion version 4. The live
+lab optionally verifies delivery through `GET /api/public/v2/observations`.
+Failures are logged without secrets and do not replace a successful model reply.
+The exporter currently emits one root span with a synthetic one-millisecond
+duration at export time, not per-tool/generation spans or measured model latency.
+The lab measures end-to-end latency separately. Trace verification failures are
+reported, but do not currently make an otherwise passing lab run exit nonzero.
+
+`coach-chat-feedback` accepts `+1` or `-1` and an optional bounded comment. It
+first verifies that the authenticated user owns a chat message with that trace
+ID, then writes a Langfuse score.
+
+`coach-chat-replay` requires a user JWT and accepts exactly one trace ID or
+session ID. It queries Langfuse with the authenticated `userId`, filters every
+returned observation again, and enforces pagination limits. The CLI can use
+this proxy without local Langfuse secrets. A direct Langfuse fallback is
+available only when ignored local Langfuse credentials are explicitly present.
+Replay currently returns recorded observations in pinned or rolling display
+mode; prompt/model/provider flags label the requested replay view but do not
+rerun the model.
+
+## Headless AI testing
+
+```mermaid
+flowchart LR
+    Fixture[Fixture eval<br/>no network or credentials] --> Graders[Deterministic graders<br/>with a fixed stub reply]
+    Unit[Unit tests] --> Contracts[Contracts, retrieval,<br/>memory and regression tests]
+    Device[iPhone Supabase session] --> Import[coach:lab:auth<br/>copy access token only]
+    Import --> Lab[Mac coach:lab / coach:eval]
+    Lab -->|same user JWT and function| Edge[coach-chat lab mode]
+    Edge --> LLM[Live provider]
+    Edge --> LF[Langfuse delivery + retrieval check]
+    LF --> Replay[coach:replay]
+    App[Final iPhone E2E/device run] --> Edge
+```
+
+### Deterministic fixture loop
+
+`npm run coach:eval:fixture` needs no Supabase or paid LLM. It runs deterministic
+graders over checked-in cases using a fixed stub reply and empty operations;
+it does not execute the prompt or measure model quality. Separately, `npm test`
+covers request construction, contracts, retrieval, and memory behavior with
+mocked model boundaries.
+
+### Live lab loop
+
+The current live lab deliberately uses a short-lived access-token copy rather
+than sharing a refresh token with the iPhone:
+
+```bash
+npm run coach:lab:auth -- --device <iphone-udid>
+npm run coach:lab -- --text "How should I structure tomorrow's workout?"
+npm run coach:lab -- --case no-save-greeting
+npm run coach:eval -- --repeat 3
+```
+
+`coach:lab:auth` copies the signed-in app's SQLite directory, reads the Supabase
+session, stores only the access token and expiration in ignored
+`.coach-lab/session.json`, sets file mode `0600`, and deletes the temporary copy.
+It never stores or rotates the iPhone refresh token. Therefore the import must
+be repeated when the access token expires.
+
+The lab uses the normal publishable key, end-user JWT, consent check, RLS, model,
+tools, and Langfuse path. Its synthetic request does not contain app chat
+history, and `x-workoutpal-coach-lab: 1` prevents the Edge Function from writing
+chat rows. A live tool call can still read data belonging to that authenticated
+test user. Each run reports response, operations, grade, latency, request size,
+trace delivery/retrieval, and saves ignored JSON under `.coach-lab/runs/`.
+
+A durable Mac-only test-user login with refresh-token storage in macOS Keychain
+has been discussed but is **not implemented**. Do not document the current lab
+as automatically renewable until that code exists.
+
+### Final app validation
+
+The headless harness validates the AI boundary quickly; it does not replace UI
+and device tests. The final app path must still cover typing, offline history,
+failure/retry, SQLite persistence after restart, outbox recovery, remote merge,
+accessibility, signing, and any physical-device-only behavior.
+
+## Security and privacy boundaries
+
+- Chat text, including health, injury, goal, and constraint information, may be
+  sent to the configured LLM provider and Langfuse after explicit coaching
+  consent. Free routed models should receive synthetic data only.
+- Provider and Langfuse secrets stay in Supabase Function secrets. The mobile
+  app contains only the project URL and publishable key.
+- The service-role key is never used by the mobile client, lab, or user-facing
+  Coach functions.
+- Every exposed Coach table has RLS enabled. Grants and policies are both
+  defined; policies compare `owner_id` with `auth.uid()`.
+- Composite owner foreign keys prevent cross-owner child and evidence links.
+- User text is explicitly untrusted model input. Live output has structured
+  contract validation; consolidation's weaker operation validation and the
+  server-side sharing-toggle gap above remain limitations.
+- Trace replay and feedback perform ownership checks before reaching Langfuse.
+- Logs and errors must not contain tokens, provider keys, Langfuse credentials,
+  or full secret-bearing environment values.
+
+See `docs/AI_COACH_SECURITY.md` for the broader AI Coach threat model and
+`supabase/tests/rls.sql` for executable ownership checks.
+
+## Failure and recovery matrix
+
+| Failure | User-visible/local state | Recovery |
+| --- | --- | --- |
+| Offline before send | Existing data remains available; generation unavailable | Reconnect and send/retry |
+| Function/auth/consent/model error | Pending user message becomes `failed`; no local assistant episode | Fix the cause, tap Retry to restore the text, and send a new attempt |
+| Response lost after remote generation | Edge recovery rows may already exist in Postgres; local message is failed | Pull/merge can recover remote rows, or the user can send a new attempt |
+| Invalid live model output | App rejects response before local mutation | Correct prompt/provider/runtime; retry |
+| Local response transaction fails | SQLite transaction rolls back | Retry; outbox contains only committed work |
+| Outbox push fails | Local data remains authoritative and queued | Serialized sync retries later |
+| Consolidation fails | Session stays unconsolidated; attempt/error recorded | Retry until the three-attempt cap; inspect trace/error |
+| Langfuse export fails | Valid Coach response still returns | Repair observability separately |
+| Lab access token expires | No app data changes | Reopen/sign in on iPhone and rerun `coach:lab:auth` |
+
+## Validation layers
+
+1. **Pure/unit tests:** contracts, request bounding, retrieval, memory operations,
+   candidate reconciliation, episodes, lab construction, replay grouping, and
+   shared Edge runtime helpers.
+2. **Rollback database tests:** migration parity, grants, RLS allow/deny cases,
+   ownership reassignment, and cross-owner foreign keys in
+   `supabase/tests/rls.sql`.
+3. **Fixture evals:** deterministic, no-network grader smoke tests with stub output.
+4. **Live lab/evals:** deployed function, real provider, deterministic grades,
+   Langfuse delivery, and trace retrieval without app UI persistence.
+5. **Replay:** inspect a trace or session as the authenticated owner.
+6. **Release E2E:** self-contained simulator build and complete Detox suite.
+7. **Physical iPhone:** signing, standalone launch, offline/recovery,
+   backgrounding, notifications, and device-specific accessibility when
+   applicable.
+
+## Maintenance rule
+
+Update this document in the same pull request whenever a change alters any of
+the following:
+
+- runtime components, ownership, or trust boundaries;
+- a user, app, Supabase, LLM, or Langfuse data flow;
+- local or remote schema, RLS, grants, foreign keys, retention, or deletion;
+- chat request/response contracts, tools, provider configuration, or limits;
+- memory extraction, confidence, consolidation, evidence, or retrieval;
+- SQLite/outbox persistence, sync, merge, idempotency, or recovery behavior;
+- observability, feedback, eval, replay, or lab authentication; or
+- the validation and release topology.
+
+Keep descriptions tied to implemented behavior. Clearly label roadmap items and
+known limitations. When behavior changes, update the affected diagram, sequence,
+tables, failure modes, source-file map, and test commands rather than appending a
+chronological change log.

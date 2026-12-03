@@ -2,7 +2,7 @@
 
 Updated: November 25, 2026. Branch: `feature/ai-coach`.
 
-This is the detailed source of truth for AI Coach work. The global [KANBAN.md](KANBAN.md) retains the feature-level priority and links here. Work one task at a time. Before stopping, overwrite the Handoff with current state, decisions, validation, blockers, and the exact next action.
+This is a historical snapshot of AI Coach work. The active source of truth is the external kanban-md board at `~/kanban/workoutpal`; follow `AGENTS.md` for task tracking. The historical notes below are retained for reference and do not impose a handoff-writing workflow.
 
 ## Product boundary
 

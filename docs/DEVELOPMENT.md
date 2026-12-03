@@ -1,4 +1,4 @@
-# WorkoutPal development handoff
+# WorkoutPal development guide
 
 This file contains the reproducible local workflow and current technical state. Read it with `AGENTS.md` before resuming work.
 
@@ -20,11 +20,11 @@ npm test
 npx expo export --platform ios
 ```
 
-The expected unit-test count is 55. After dependency changes, also run `npx expo-doctor` and address all actionable SDK compatibility findings.
+Use the test runner's current results rather than a fixed expected count. After dependency changes, also run `npx expo-doctor` and address all actionable SDK compatibility findings.
 
 ## Feature and PR verification checklist
 
-Before any feature PR is merged, follow the repository merge gate in `AGENTS.md` and capture the results in the Kanban Handoff:
+Before any feature PR is merged, follow the repository merge gate in `AGENTS.md` and record validation results on the kanban-md task:
 
 ```bash
 npm run typecheck
@@ -163,12 +163,17 @@ The app logs `[sync] Supabase push and pull completed` after an authenticated ro
 
 Deploy `coach-chat`, `coach-chat-consolidate`, and `coach-chat-feedback` with JWT verification enabled. Set `COACH_PROVIDER` (`anthropic`, `openai`, or `openrouter`), `COACH_MODEL`, the matching `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`, and `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and optional `LANGFUSE_BASE_URL` as Supabase Function secrets. OpenRouter also accepts an optional `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`); `openrouter/free` is suitable for synthetic smoke testing. Never place these values in Expo public environment variables or Git, and do not send real health or injury data through a routed free model.
 
-Replay one trace or a whole session with local, ignored Langfuse credentials:
+Also deploy `coach-chat-replay` with JWT verification enabled. Inspect recorded
+observations for one trace or a whole session through the authenticated replay
+proxy (or the direct fallback with local, ignored Langfuse credentials):
 
 ```bash
-npm run coach:replay -- <trace-id> --prompt chat-v2
+npm run coach:replay -- <trace-id>
 npm run coach:replay -- --session <session-id> --rolling
 ```
+
+Replay displays stored input/output; it does not rerun the model or apply a new
+prompt. See [the architecture reference](ARCHITECTURE.md) for current limits.
 
 For rapid live-model iteration without rebuilding or opening the iPhone, import
 the existing signed-in device session once, then run the production request
@@ -189,14 +194,19 @@ normal user authentication and owner-scoped tools, but do not write chat rows.
 `coach:eval` runs every checked-in case through this live path;
 `coach:eval:fixture` retains the fast, no-network deterministic smoke runner.
 
-The evaluation cases under `evals/coach-chat/cases/` are the source of truth. Upload them and run an experiment with:
+The evaluation cases under `evals/coach-chat/cases/` are the source of truth.
+With Langfuse credentials exported in the shell, upload them and run live cases:
 
 ```bash
 npm run coach:eval:sync
-npm run coach:eval -- --prompt chat-v1 --repeat 3
+npm run coach:eval -- --repeat 3
 ```
 
-A fixture-only run is not a live-model baseline. Record live experiment names, hard-check results, model/provider, and prompt version in `docs/KANBAN.md` before changing prompts or tools.
+A fixture-only run grades a fixed stub response; it is not a live-model baseline.
+Record live run identifiers, hard-check results, model/provider, and prompt
+version on the external kanban-md task before changing prompts or tools. Trace
+delivery failures are reported separately and do not currently fail the lab's
+exit status.
 
 ## Recent fixes and remaining work
 
