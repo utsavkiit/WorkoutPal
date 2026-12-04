@@ -13,7 +13,8 @@ export interface CompletedSet {
   exerciseName: string;
   /** Broad catalog group, used only to infer a mapping for custom exercises. */
   muscleGroup: string;
-  completedAt: string; // ISO instant
+  /** ISO instant the set is attributed to. The repository supplies the workout session's end time: set-level completedAt values can be bulk-stamped (imports) or edited after the fact. */
+  performedAt: string;
   rir?: number | null;
 }
 

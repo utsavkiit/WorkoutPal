@@ -83,6 +83,8 @@ const CURATED: Record<string, Entry> = {
   'Hack Squat': M(['quads'], ['glutes']),
   // Deliberately unmapped: 'Burpee','Muscle-Up','Kettlebell Swing','Farmer Carry','Clean and Press','Power Clean','Thruster'
   // are whole-body movements; attributing them to specific muscles would be guesswork. They surface as "unmapped".
+  // Name-only entries for common exercises missing from the seeded catalog.
+  'Hanging Knee Raise': M(['abs'], ['obliques','forearms']),
   'Kettlebell Goblet Squat': M(['quads'], ['glutes','abs']),
 };
 
@@ -93,6 +95,9 @@ const GROUP_FALLBACK: Record<string, MuscleId> = {
 };
 
 const byId = new Map<string, Entry>(SEEDED_EXERCISES.flatMap(e => (CURATED[e.name] ? [[e.id, CURATED[e.name]] as [string, Entry]] : [])));
+const norm = (n: string) => n.trim().toLowerCase().replace(/\s+/g, ' ');
+// History rows can carry IDs that are absent from the catalog (imports, re-created exercises), so fall back to the exercise name.
+const byName = new Map<string, Entry>(Object.entries(CURATED).map(([n, e]) => [norm(n), e]));
 export const CURATED_EXERCISE_IDS: ReadonlySet<string> = new Set(byId.keys());
 
 function build(entry: Entry, w: MappingWeights): MuscleContribution[] {
@@ -104,8 +109,8 @@ function build(entry: Entry, w: MappingWeights): MuscleContribution[] {
 export function createMapper(weights: MappingWeights = DEFAULT_WEIGHTS): ExerciseMuscleMapper {
   return {
     version: MAPPING_VERSION,
-    resolve({ id, muscleGroup }): MappingResult {
-      const curated = byId.get(id);
+    resolve({ id, name, muscleGroup }): MappingResult {
+      const curated = byId.get(id) ?? byName.get(norm(name));
       if (curated) return { status: 'mapped', source: 'curated', version: MAPPING_VERSION, contributions: build(curated, weights) };
       const fallback = GROUP_FALLBACK[muscleGroup];
       if (fallback) return { status: 'mapped', source: 'inferred', version: MAPPING_VERSION, contributions: build({ p: [fallback] }, weights) };

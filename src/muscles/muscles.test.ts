@@ -7,7 +7,7 @@ import { CURATED_EXERCISE_IDS, createMapper, defaultMapper } from './mapping';
 import { CompletedSet, MUSCLES } from './types';
 
 const ex = (name: string) => SEEDED_EXERCISES.find(e => e.name === name)!;
-const set = (name: string, completedAt: string, rir?: number | null, i = Math.random()): CompletedSet => { const e = ex(name); return { setId: `${name}-${completedAt}-${i}`, exerciseId: e.id, exerciseName: e.name, muscleGroup: e.muscleGroup, completedAt, rir }; };
+const set = (name: string, performedAt: string, rir?: number | null, i = Math.random()): CompletedSet => { const e = ex(name); return { setId: `${name}-${performedAt}-${i}`, exerciseId: e.id, exerciseName: e.name, muscleGroup: e.muscleGroup, performedAt, rir }; };
 const TZ = 'America/Los_Angeles';
 const week = { start: '2026-11-23', end: '2026-11-29' };
 const run = (sets: CompletedSet[], range = week, tz = TZ) => computeMuscleAnalytics(sets, defaultMapper, range, tz);
@@ -59,7 +59,7 @@ test('unmapped exercises are reported, not attributed; custom uses inferred grou
   const a = run([set('Burpee', '2026-11-24T18:00:00Z'), set('Burpee', '2026-11-24T18:02:00Z')]);
   assert.deepEqual(a.unmapped.map(u => [u.name, u.sets]), [['Burpee', 2]]);
   for (const m of MUSCLES) assert.equal(a.muscles[m].equivalent, 0);
-  const custom: CompletedSet = { setId: 'c1', exerciseId: 'custom-1', exerciseName: 'Cable Pec Press', muscleGroup: 'Chest', completedAt: '2026-11-25T18:00:00Z' };
+  const custom: CompletedSet = { setId: 'c1', exerciseId: 'custom-1', exerciseName: 'Cable Pec Press', muscleGroup: 'Chest', performedAt: '2026-11-25T18:00:00Z' };
   const b = run([custom]);
   assert.equal(b.muscles.chest.direct, 1);
   assert.equal(b.muscles.chest.exercises[0].inferred, true);
@@ -70,7 +70,7 @@ test('unmapped exercises are reported, not attributed; custom uses inferred grou
 test('timezone: a late-evening set belongs to the local day, and range edges are inclusive', () => {
   // 2026-11-30T03:30Z is Nov 29 7:30pm in LA (in range) but Nov 30 in UTC (out of range).
   const late = set('Crunch', '2026-11-30T03:30:00Z');
-  assert.equal(localDay(late.completedAt, TZ), '2026-11-29');
+  assert.equal(localDay(late.performedAt, TZ), '2026-11-29');
   assert.equal(run([late]).muscles.abs.direct, 1);
   assert.equal(run([late], week, 'UTC').muscles.abs.direct, 0);
   // Monday 00:00 local start is included, 1 minute before is not.
@@ -98,4 +98,27 @@ test('exercise breakdown and daily distribution', () => {
   assert.equal(t.equivalent, 1.5);
   assert.deepEqual(t.exercises.map(e => [e.name, e.direct, e.indirect]), [['Close-Grip Bench Press', 1, 0], ['Barbell Bench Press', 0, 0.5]]);
   assert.deepEqual(t.daily.filter(d => d.sets).map(d => [d.day, d.sets]), [['2026-11-24', 0.5], ['2026-11-26', 1]]);
+});
+
+test('name fallback resolves history IDs missing from the catalog', () => {
+  const r = defaultMapper.resolve({ id: 'not-in-catalog', name: '  back  SQUAT ', muscleGroup: '' });
+  assert.equal(r.status, 'mapped'); if (r.status === 'mapped') assert.equal(r.source, 'curated');
+});
+
+test('real history Nov 23-29: hand-computed totals', async () => {
+  const { NOV_23_29_SETS } = await import('./fixtures/nov23to29');
+  assert.equal(NOV_23_29_SETS.length, 63);
+  for (const tz of ['America/Los_Angeles', 'America/New_York']) {
+    const a = run(NOV_23_29_SETS, week, tz);
+    assert.equal(a.totalSets, 63, tz);
+    assert.deepEqual(a.unmapped, [], tz);
+    const g = (m: keyof typeof a.muscles) => [a.muscles[m].direct, a.muscles[m].indirect, a.muscles[m].frequencyDays];
+    assert.deepEqual(g('chest'), [6, 0, 2]);
+    assert.deepEqual(g('triceps'), [3, 4.5, 2]);
+    assert.deepEqual(g('quads'), [11, 1.5, 2]);
+    assert.deepEqual(g('hamstrings'), [11, 5.5, 2]);
+    assert.deepEqual(g('calves'), [5, 0, 2]);
+    assert.deepEqual(g('lats'), [9, 1.5, 3]);
+    for (const m of MUSCLES) assert.equal(a.muscles[m].avgRir, null);
+  }
 });

@@ -12,7 +12,7 @@ export function computeMuscleAnalytics(sets: readonly CompletedSet[], mapper: Ex
   let totalSets = 0;
 
   for (const set of sets) {
-    const day = localDay(set.completedAt, timeZone);
+    const day = localDay(set.performedAt, timeZone);
     if (day < range.start || day > range.end) continue;
     totalSets++;
     const mapping = mapper.resolve({ id: set.exerciseId, name: set.exerciseName, muscleGroup: set.muscleGroup });
