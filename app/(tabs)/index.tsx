@@ -1,25 +1,237 @@
-import { WeeklyPlan } from '../../src/components/WeeklyPlan';
-import React, { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { Card, EmptyState, PrimaryButton, Screen } from '../../src/components/ui';
-import { createWorkout, listHistory, listRoutines } from '../../src/data/database';
-import { useApp } from '../../src/context/AppContext';
-import { Routine, WorkoutSession } from '../../src/types';
-import { useTheme } from '../../src/theme';
-import { workoutDuration } from '../../src/utils';
-import { CoachCard } from '../../src/components/CoachCard';
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { Card, Screen } from "../../src/components/ui";
+import { useApp } from "../../src/context/AppContext";
+import { useTheme } from "../../src/theme";
+import { getTrainingProgress, listHistory } from "../../src/data/database";
+import { WorkoutSession } from "../../src/types";
+import { workoutDuration } from "../../src/utils";
+import { useFeed } from "../../src/feed/useFeed";
+import { isFirstUseHome } from "../../src/feed/home";
+import { HomeWorkoutAction } from "../../src/components/HomeWorkoutAction";
+import { HomeWeeklyStrip } from "../../src/components/HomeWeeklyStrip";
+import { FeedCard } from "../../src/components/FeedCard";
 
-export default function WorkoutHome(){const t=useTheme();const router=useRouter();const {revision,activeWorkout,refresh}=useApp();const [routines,setRoutines]=useState<Routine[]>([]);const [recent,setRecent]=useState<WorkoutSession[]>([]);
-  useEffect(()=>{listRoutines().then(setRoutines);listHistory().then(v=>setRecent(v.slice(0,3)));},[revision]);
-  const start=async(routineId:string|null)=>{await createWorkout(routineId);refresh();router.push('/workout');};
-  return <Screen><FlatList data={routines.slice(0,4)} keyExtractor={i=>i.id} contentContainerStyle={styles.content} ListHeaderComponent={<>
-    <View style={styles.heading}><View><Text style={[styles.eyebrow,{color:t.accentDark}]}>WORKOUTPAL</Text><Text testID="screen-workout-title" style={[styles.title,{color:t.text}]}>Ready to train?</Text></View><View style={[styles.logo,{backgroundColor:t.accent}]}><Ionicons name="barbell" size={23} color="#07150C"/></View></View>
-    {activeWorkout?<Card style={styles.active}><View style={{flex:1}}><Text style={[styles.activeLabel,{color:t.accentDark}]}>WORKOUT IN PROGRESS</Text><Text style={[styles.activeTitle,{color:t.text}]}>{activeWorkout.name}</Text><Text style={{color:t.secondary}}>{workoutDuration(activeWorkout.startedAt)} · {activeWorkout.exercises.length} exercises</Text></View><Pressable testID="resume-workout" accessibilityRole="button" accessibilityLabel="Resume workout" onPress={()=>router.push('/workout')} style={[styles.resume,{backgroundColor:t.accent}]}><Ionicons name="arrow-forward" size={24} color="#07150C"/></Pressable></Card>:<PrimaryButton testID="start-empty-workout" title="Start an empty workout" onPress={()=>start(null)}/>} {/* workout state */}
-    <CoachCard/>
-    <View style={{marginTop:18}}><WeeklyPlan compact/></View><View style={styles.sectionHead}><Text style={[styles.sectionTitle,{color:t.text}]}>Quick start</Text><Pressable onPress={()=>router.push('/saved-workouts')}><Text style={{color:t.accentDark,fontWeight:'700'}}>See all</Text></Pressable></View>
-    {!routines.length&&<EmptyState icon="🏋️" title="No routines yet" body="Build your first routine, or start an empty workout."/>}
-  </>} renderItem={({item})=><Pressable onPress={()=>start(item.id)}><Card style={styles.routine}><View style={{flex:1}}><Text style={[styles.routineName,{color:t.text}]}>{item.name}</Text><Text numberOfLines={1} style={{color:t.secondary}}>{item.exercises.map(e=>e.exercise?.name).join(' · ')}</Text></View><Ionicons name="play-circle" size={34} color={t.accent}/></Card></Pressable>} ListFooterComponent={<View><Text style={[styles.sectionTitle,{color:t.text,marginTop:26,marginBottom:12}]}>Recent</Text>{recent.length?recent.map(item=><Pressable key={item.id} onPress={()=>router.push(`/history/${item.id}`)}><View style={[styles.history,{borderBottomColor:t.border}]}><View><Text style={[styles.historyName,{color:t.text}]}>{item.name}</Text><Text style={{color:t.secondary}}>{new Date(item.endedAt!).toLocaleDateString()} · {workoutDuration(item.startedAt,item.endedAt)}</Text></View><Text style={[styles.setCount,{color:t.text}]}>{item.exercises.reduce((n,e)=>n+e.sets.length,0)} sets</Text></View></Pressable>):<Text style={{color:t.secondary}}>Completed workouts will appear here.</Text>}</View>}/></Screen>;
+// The Home feed is a bounded preview so "Recent workouts" and History stay
+// reachable without scrolling through an indefinitely growing feed. The full,
+// paginated feed lives on the pushed /insights screen.
+const HOME_PREVIEW = 3;
+
+export default function HomeScreen() {
+  const t = useTheme();
+  const router = useRouter();
+  const { revision, session } = useApp();
+  const { feed, status, error, hasMore, refreshing, newAvailable, reload, onRefresh, applyNew, onNotUseful, onUndo, onViewableItemsChanged, viewabilityConfig } =
+    useFeed(HOME_PREVIEW, { paginate: false });
+  const [recent, setRecent] = useState<WorkoutSession[]>([]);
+  const [hasPlan, setHasPlan] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    listHistory()
+      .then((history) => {
+        if (alive) setRecent(history.slice(0, 3));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [revision]);
+
+  useEffect(() => {
+    let alive = true;
+    getTrainingProgress()
+      .then((progress) => {
+        if (alive) setHasPlan(!!progress);
+      })
+      .catch(() => {
+        if (alive) setHasPlan(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [revision]);
+
+  // One concise onboarding panel (plus the primary Start action) for a brand-new
+  // user, instead of stacking several empty cards.
+  const firstUse = isFirstUseHome({ feedCount: feed.length, recentCount: recent.length, hasPlan });
+
+  const retry = useCallback(() => {
+    void reload().catch(() => {});
+  }, [reload]);
+
+  const header = useMemo(
+    () => (
+      <View>
+        <View style={styles.heading}>
+          <View>
+            <Text style={[styles.eyebrow, { color: t.accentDark }]}>WORKOUTPAL</Text>
+            <Text testID="screen-home-title" style={[styles.title, { color: t.text }]}>Home</Text>
+          </View>
+          <View style={[styles.logo, { backgroundColor: t.accent }]}>
+            <Ionicons name="barbell" size={23} color="#07150C" />
+          </View>
+        </View>
+
+        <HomeWorkoutAction />
+        {firstUse ? null : (
+          <>
+            <HomeWeeklyStrip />
+
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: t.text }]}>Your insights</Text>
+            </View>
+            {newAvailable ? (
+              <Pressable
+                testID="new-insights-available"
+                accessibilityRole="button"
+                accessibilityLabel="New insights available"
+                onPress={applyNew}
+                style={[styles.newBanner, { backgroundColor: t.elevated, borderColor: t.accent }]}
+              >
+                <Ionicons name="sparkles" size={16} color={t.accentDark} />
+                <Text style={[styles.newBannerText, { color: t.accentDark }]}>New insights available</Text>
+              </Pressable>
+            ) : null}
+          </>
+        )}
+      </View>
+    ),
+    [t, firstUse, newAvailable, applyNew],
+  );
+
+  const empty = useMemo(() => {
+    if (firstUse) {
+      return (
+        <Card style={styles.onboarding}>
+          <Text style={[styles.emptyTitle, { color: t.text }]}>Welcome to WorkoutPal</Text>
+          <Text style={[styles.emptyBody, { color: t.secondary }]}>
+            Start your first workout above. Your weekly progress and personalized insights will appear here as you train.
+          </Text>
+        </Card>
+      );
+    }
+    if (status === "loading") {
+      return (
+        <View style={styles.center}>
+          <ActivityIndicator color={t.accent} />
+          <Text style={[styles.emptyBody, { color: t.secondary }]}>Loading insights…</Text>
+        </View>
+      );
+    }
+    if (status === "error") {
+      return (
+        <View style={styles.center}>
+          <Text style={[styles.emptyTitle, { color: t.text }]}>Couldn't load insights</Text>
+          <Text style={[styles.emptyBody, { color: t.secondary }]}>{error}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Retry loading insights" onPress={retry} style={styles.retry}>
+            <Text style={[styles.retryText, { color: t.accentDark }]}>Retry</Text>
+          </Pressable>
+        </View>
+      );
+    }
+    return (
+      <View style={styles.center}>
+        <Text style={styles.emptyIcon}>✨</Text>
+        <Text style={[styles.emptyTitle, { color: t.text }]}>
+          {session ? "Your insights will appear here" : "Sign in to see personalized insights"}
+        </Text>
+        <Text style={[styles.emptyBody, { color: t.secondary }]}>
+          {session ? "Personalized, evidence-backed discoveries about your training." : "Your workout tracking still works fully offline."}
+        </Text>
+      </View>
+    );
+  }, [status, error, session, retry, t, firstUse]);
+
+  const footer = useMemo(
+    () => {
+      if (firstUse) return null;
+      return (
+      <View style={{ marginTop: 8 }}>
+        {hasMore ? (
+          <Pressable
+            testID="view-all-insights"
+            accessibilityRole="button"
+            accessibilityLabel="View all insights"
+            onPress={() => router.push("/insights")}
+            style={[styles.viewAll, { borderColor: t.border, backgroundColor: t.elevated }]}
+          >
+            <Ionicons name="sparkles-outline" size={16} color={t.accentDark} />
+            <Text style={[styles.viewAllText, { color: t.accentDark }]}>View all insights</Text>
+            <Ionicons name="chevron-forward" size={16} color={t.accentDark} />
+          </Pressable>
+        ) : null}
+
+        <View style={styles.sectionHead}>
+          <Text style={[styles.sectionTitle, { color: t.text }]}>Recent workouts</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open History" onPress={() => router.push("/history")}>
+            <Text style={{ color: t.accentDark, fontWeight: "700" }}>View all</Text>
+          </Pressable>
+        </View>
+        {recent.length ? (
+          recent.map((item) => (
+            <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Open ${item.name}`} onPress={() => router.push(`/history/${item.id}`)}>
+              <View style={[styles.history, { borderBottomColor: t.border }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.historyName, { color: t.text }]}>{item.name}</Text>
+                  <Text style={{ color: t.secondary }}>
+                    {new Date(item.endedAt!).toLocaleDateString()} · {workoutDuration(item.startedAt, item.endedAt)}
+                  </Text>
+                </View>
+                <Text style={[styles.setCount, { color: t.text }]}>{item.exercises.reduce((n, e) => n + e.sets.length, 0)} sets</Text>
+              </View>
+            </Pressable>
+          ))
+        ) : (
+          <Text style={{ color: t.secondary }}>Completed workouts will appear here.</Text>
+        )}
+      </View>
+      );
+    },
+    [recent, router, hasMore, t, firstUse],
+  );
+
+  return (
+    <Screen>
+      <FlatList
+        testID="home-feed"
+        data={feed}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        ListFooterComponent={footer}
+        renderItem={({ item }) => <FeedCard card={item} onNotUseful={onNotUseful} onUndo={onUndo} />}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.accent} />}
+      />
+    </Screen>
+  );
 }
-const styles=StyleSheet.create({content:{padding:20,paddingBottom:120},heading:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:24},eyebrow:{fontSize:12,fontWeight:'900',letterSpacing:1.5},title:{fontSize:30,fontWeight:'900',letterSpacing:-.8,marginTop:4},logo:{width:48,height:48,borderRadius:16,alignItems:'center',justifyContent:'center'},active:{flexDirection:'row',alignItems:'center',marginBottom:20},activeLabel:{fontSize:11,fontWeight:'900'},activeTitle:{fontSize:20,fontWeight:'800',marginVertical:4},resume:{width:48,height:48,borderRadius:24,alignItems:'center',justifyContent:'center'},sectionHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:28,marginBottom:12},sectionTitle:{fontSize:20,fontWeight:'800'},routine:{flexDirection:'row',alignItems:'center',gap:12,marginBottom:10},routineName:{fontSize:17,fontWeight:'800',marginBottom:5},history:{paddingVertical:15,borderBottomWidth:1,flexDirection:'row',justifyContent:'space-between'},historyName:{fontSize:16,fontWeight:'700',marginBottom:4},setCount:{fontWeight:'700'}});
+
+const styles = StyleSheet.create({
+  content: { padding: 20, paddingBottom: 120 },
+  heading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
+  eyebrow: { fontSize: 12, fontWeight: "900", letterSpacing: 1.5 },
+  title: { fontSize: 30, fontWeight: "900", letterSpacing: -0.8, marginTop: 4 },
+  logo: { width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 18, marginBottom: 10 },
+  sectionTitle: { fontSize: 20, fontWeight: "800" },
+  newBanner: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 10 },
+  newBannerText: { fontSize: 14, fontWeight: "800" },
+  viewAll: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 4 },
+  viewAllText: { flex: 1, fontSize: 14, fontWeight: "800" },
+  center: { alignItems: "center", paddingVertical: 28, gap: 8 },
+  onboarding: { marginBottom: 12, gap: 8 },
+  emptyIcon: { fontSize: 32 },
+  emptyTitle: { fontSize: 17, fontWeight: "800" },
+  emptyBody: { fontSize: 14, textAlign: "center", lineHeight: 20, color: "#888" },
+  retry: { paddingVertical: 8 },
+  retryText: { fontSize: 15, fontWeight: "800" },
+  history: { paddingVertical: 15, borderBottomWidth: 1, flexDirection: "row", justifyContent: "space-between" },
+  historyName: { fontSize: 16, fontWeight: "700", marginBottom: 4 },
+  setCount: { fontWeight: "700" },
+});

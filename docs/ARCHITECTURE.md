@@ -134,6 +134,62 @@ The ignored `.coach-lab/session.json` contains only the temporary access token;
 never commit it. `supabase/tests/weekly_plans.sql` is a rollback-safe owner,
 immutability, adoption, deletion, and isolation regression suite.
 
+## Personalized fitness news feed
+
+Insight generation is separated from presentation. An external agent (initially
+a ChatGPT scheduled task with connected Supabase and Apple Health access)
+analyzes WorkoutPal and Apple Health data, produces versioned cards, and
+publishes them to Supabase. The app fetches and renders cards natively; it has
+no model/LLM integration and needs no change for a new insight. Rendering is
+driven by the card's `visualization` type, never its `category`.
+
+`src/feed/contract.ts` defines the versioned v1 wire contract (snake_case) with
+strict key whitelists, enum checks, string-length caps, finite-number checks,
+and a `<`/`>` markup guard, so an agent cannot supply executable code, HTML, or
+UI markup. `src/feed/model.ts` maps the validated wire card into the camelCase
+`FitnessFeedCard` the app renders and centralizes ordering (published_at desc,
+id desc tie-break), idempotent deduplication, render-shape selection, and
+category metadata. Seven render shapes are supported: `bar_chart`, `line_chart`,
+`comparison`, `stacked_bar`, `progress`, `metric`, and `text`. Unknown
+categories and chart types degrade gracefully; unsupported `schema_version`
+values are quarantined at sync and skipped at render. Charts render with plain
+React Native Views (no SVG/native module), value labels, and accessible text
+summaries so large Dynamic Type reflows and values are never color-only.
+
+Local SQLite mirrors cards as a read-only store (`fitness_feed_cards`) plus
+owner-scoped seen/read state (`fitness_feed_seen`) and reversible "Not useful"
+feedback (`fitness_feed_feedback`). Cards arrive only from the authenticated
+Supabase pull; the outbox never pushes cards. Feedback is written local-first,
+enqueued, and pushed owner-scoped. `src/feed/weekly.ts` renders the Home "This
+week" strip from the canonical `getTrainingProgress` helper and its WP-038
+`weeklyAttendance` (all completions) versus `completedDayIds` (specific planned
+sessions fulfilled) split, so an off-plan workout is reported as activity but
+never marks a planned session complete, and no plan target is invented.
+
+Remote schema (`supabase/migrations/*_fitness_feed_cards.sql`) adds
+`fitness_feed_cards` (unique `(owner_id, insight_key)`, newest-first indexes)
+with RLS read-only for owners, and `fitness_feed_feedback` with owner-scoped
+RLS plus a trigger rejecting cross-owner feedback. Publication and archival are
+restricted to `service_role` via `publish_fitness_feed_card` and
+`archive_fitness_feed_card`; the iOS app never holds privileged credentials.
+`supabase/tests/feed.sql` is the rollback-safe publication idempotency,
+validation, archival, RLS isolation, and feedback ownership regression suite.
+
+The Home tab replaces the Workout tab label. Home uses one virtualized FlatList
+with a compact workout-overview header (one primary Resume / next-plan / empty /
+plan-complete action, a secondary "Choose a workout" link, and the weekly strip),
+then a bounded preview of the newest insights, then a bounded recent-workouts
+preview. Because an unbounded feed must not push history out of reach, the Home
+insight preview links to a pushed `/insights` screen that owns the full,
+paginated feed. New cards are never inserted above the viewport while the user
+reads; a watermark-based, accessible "New insights available" control appears
+and applies results on explicit activation or pull-to-refresh. Feed failures,
+lack of sign-in, and an empty feed never block training. A brand-new user with
+no plan, workouts, or insights sees the Start action plus a single concise
+onboarding panel rather than several stacked empty cards. The read state and
+feedback logic is shared by Home and `/insights` in `src/feed/useFeed.ts` so the
+two views cannot diverge.
+
 ## Component responsibilities
 
 | Component | Responsibility | Primary source files |
@@ -150,6 +206,10 @@ immutability, adoption, deletion, and isolation regression suite.
 | Edge endpoints | Live chat, consolidation, feedback, and owner-scoped replay | `supabase/functions/coach-chat*` |
 | Remote schema | Coach tables, composite ownership constraints, grants, RLS, deletion function | `supabase/migrations/20261129090000_coach_chat.sql`, `supabase/migrations/20261130220837_layered_coach_memory.sql` |
 | Headless harness | Device-session import, live prompt lab, deterministic evals, and trace replay | `scripts/coach-chat/`, `evals/coach-chat/`, `src/coaching/lab.ts`, `src/coaching/langfuseReplay.ts` |
+| Feed contract | Versioned card wire contract, validation, render shapes, category metadata, ordering/dedup | `src/feed/contract.ts`, `src/feed/model.ts` |
+| Feed persistence | Read-only card mirror, seen/read state, reversible Not useful feedback | `src/data/feedStore.ts` |
+| Feed UI | Home bounded preview, full paginated insights screen, chart components, weekly strip, primary workout action | `src/components/FeedCard.tsx`, `src/components/charts.tsx`, `src/components/HomeWeeklyStrip.tsx`, `src/components/HomeWorkoutAction.tsx`, `src/feed/useFeed.ts`, `app/(tabs)/index.tsx`, `app/insights.tsx` |
+| Feed remote schema | Card table, publisher/archive functions, feedback RLS | `supabase/migrations/*_fitness_feed_cards.sql`, `supabase/tests/feed.sql` |
 
 ## Live chat turn
 
