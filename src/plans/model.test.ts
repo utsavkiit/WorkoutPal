@@ -5,6 +5,7 @@ import {
   nextWeek,
   selectPlan,
   planProgress,
+  suggestPlanDay,
   validatePlan,
   TrainingPlan,
 } from "./model";
@@ -111,7 +112,84 @@ test("active, empty, unrelated, previous-week sessions never complete a day", ()
       },
     }),
   ];
-  assert.equal(planProgress(plan, sessions, at).completedDayIds.length, 0);
+  const progress = planProgress(plan, sessions, at);
+  assert.equal(progress.completedDayIds.length, 0);
+  // Unassigned and other-week workouts still count toward the weekly target,
+  // but never fulfil a specific plan day.
+  assert.equal(progress.weeklyAttendance, 2);
+  assert.equal(progress.unmatchedSessions.length, 1);
+  assert.equal(progress.unmatchedSessions[0].sessionId, "c");
+});
+test("three pre-plan workouts credit the weekly target without fulfilling days", () => {
+  const sessions = [
+    session("unused", {
+      id: "w1",
+      planAssignment: null,
+      endedAt: "2026-12-01T12:00:00Z",
+    }),
+    session("unused", {
+      id: "w2",
+      planAssignment: null,
+      endedAt: "2026-12-02T12:00:00Z",
+    }),
+    session("unused", {
+      id: "w3",
+      planAssignment: null,
+      endedAt: "2026-12-03T12:00:00Z",
+    }),
+  ];
+  const progress = planProgress(plan, sessions, at);
+  assert.equal(progress.weeklyAttendance, 3);
+  assert.deepEqual(progress.completedDayIds, []);
+  assert.equal(progress.nextDayId, "a");
+  assert.equal(progress.unmatchedSessions.length, 3);
+});
+test("repeat and same-date sessions count toward attendance but not distinct days", () => {
+  const sessions = [
+    session("a"),
+    session("a", { id: "repeat", endedAt: "2026-12-02T14:00:00Z" }),
+    session("b", {
+      id: "same-date",
+      endedAt: "2026-12-02T15:00:00Z",
+      planAssignment: {
+        planId: plan.id,
+        dayId: "b",
+        weekStart: "2026-11-30",
+        timezone: plan.timezone,
+      },
+    }),
+  ];
+  const progress = planProgress(plan, sessions, at);
+  assert.equal(progress.weeklyAttendance, 3);
+  assert.deepEqual(progress.completedDayIds, ["a", "b"]);
+  assert.equal(progress.nextDayId, "c");
+});
+test("suggestPlanDay matches only an exact, unique, incomplete day", () => {
+  const distinct = {
+    ...plan,
+    days: [
+      { ...plan.days[0], exercises: [{ exerciseId: "bench", name: "Bench", type: "weighted" as const, setCount: 3 }] },
+      { ...plan.days[1], exercises: [{ exerciseId: "squat", name: "Squat", type: "weighted" as const, setCount: 3 }] },
+      { ...plan.days[2], exercises: [{ exerciseId: "dead", name: "Deadlift", type: "weighted" as const, setCount: 3 }] },
+    ],
+  };
+  const benchSession = {
+    ...session("a"),
+    exercises: [
+      { ...session("a").exercises[0], exerciseId: "bench" },
+    ],
+  };
+  assert.equal(suggestPlanDay(distinct, benchSession, new Set()), "a");
+  // Completed days are never suggested.
+  assert.equal(suggestPlanDay(distinct, benchSession, new Set(["a"])), null);
+  // A session matching no day is ambiguous (no defensible evidence).
+  const unknown = {
+    ...benchSession,
+    exercises: [{ ...benchSession.exercises[0], exerciseId: "other" }],
+  };
+  assert.equal(suggestPlanDay(distinct, unknown, new Set()), null);
+  // Duplicate days make an otherwise exact match ambiguous.
+  assert.equal(suggestPlanDay(plan, benchSession, new Set()), null);
 });
 test("deletion recomputes completion and a new week resets while historical association survives", () => {
   const completed = session("a");

@@ -50,11 +50,27 @@ do $$ begin
  end;
 end $$;
 
+do $$ begin
+ insert into public.training_plans(id,owner_id,payload) values('94000000-0000-4000-8000-000000000009','93000000-0000-4000-8000-000000000001', pg_temp.plan_fixture('94000000-0000-4000-8000-000000000009') || jsonb_build_object('days', jsonb_build_array(
+   jsonb_build_object('id','day-1','name','Press','rationale','Practice','evidenceWorkoutIds','[]'::jsonb,'exercises',jsonb_build_array(jsonb_build_object('exerciseId','00000000-0000-4000-8000-000000000001','name','Barbell Bench Press','type','weighted','setCount',3))),
+   jsonb_build_object('id','day-2','name','Pull','rationale','Practice','evidenceWorkoutIds','[]'::jsonb,'exercises',jsonb_build_array(jsonb_build_object('exerciseId','00000000-0000-4000-8000-000000000001','name','Barbell Bench Press','type','weighted','setCount',3)))
+ )));
+ insert into public.workout_sessions(id,owner_id,name,status,started_at,ended_at,updated_at,plan_assignment) values('97000000-0000-4000-8000-000000000002','93000000-0000-4000-8000-000000000001','Link me','completed',now(),now(),now(),'{"planId":"94000000-0000-4000-8000-000000000009","dayId":"day-1","weekStart":"2026-11-30","timezone":"UTC"}');
+ -- Owner can unlink and relink a workout (previously immutable).
+ update public.workout_sessions set plan_assignment=null where id='97000000-0000-4000-8000-000000000002';
+ update public.workout_sessions set plan_assignment='{"planId":"94000000-0000-4000-8000-000000000009","dayId":"day-2","weekStart":"2026-11-30","timezone":"UTC"}' where id='97000000-0000-4000-8000-000000000002';
+ if (select plan_assignment->>'dayId' from public.workout_sessions where id='97000000-0000-4000-8000-000000000002') <> 'day-2' then raise exception 'Workout relink failed'; end if;
+ begin
+  update public.workout_sessions set plan_assignment='{"planId":"94000000-0000-4000-8000-000000000002","dayId":"day-1","weekStart":"2026-11-30","timezone":"UTC"}' where id='97000000-0000-4000-8000-000000000002';
+  raise exception 'Cross-owner reassignment accepted';
+ exception when raise_exception then if sqlerrm not like 'Workout requires an owned plan day%' then raise; end if; end;
+end $$;
+
 do $$ begin if (select count(*) from public.workout_deletions)<>1 then raise exception 'Missing deletion tombstone'; end if; end $$;
 select public.delete_my_coaching_data();
 do $$ begin
  if (select count(*) from public.coach_plan_runs)<>0 or (select count(*) from public.coach_plan_decisions)<>0 then raise exception 'Coaching deletion retained audit data'; end if;
- if (select count(*) from public.training_plans)<>2 then raise exception 'Coaching deletion removed adopted training artifacts'; end if;
+ if (select count(*) from public.training_plans)<>3 then raise exception 'Coaching deletion removed adopted training artifacts'; end if;
 end $$;
 reset role;
 do $$ begin if (select count(*) from public.coach_plan_runs where owner_id='93000000-0000-4000-8000-000000000002')<>1 then raise exception 'Deletion affected another owner'; end if; end $$;

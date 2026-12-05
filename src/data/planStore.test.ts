@@ -9,6 +9,8 @@ import {
   insertPlan,
   readPlans,
   assignSession,
+  upsertSessionAssignment,
+  unassignSession,
   insertDecision,
   readDecisions,
 } from "./planStore";
@@ -140,6 +142,62 @@ test("atomic adoption rollback prevents partial plan and decision records", asyn
           decidedAt: "2026-12-04T12:00:00Z",
         }),
       /different decision/,
+    );
+  } finally {
+    raw.close();
+  }
+});
+
+test("plan links can be corrected and removed without disturbing the workout", async () => {
+  const raw = new DatabaseSync(":memory:");
+  raw.exec("CREATE TABLE workout_sessions(id TEXT PRIMARY KEY);" + planSchema);
+  raw.exec("INSERT INTO workout_sessions VALUES('session')");
+  const db = adapter(raw);
+  try {
+    await insertPlan(db, plan);
+    const a = { planId: "plan", dayId: "a", weekStart: "2026-11-30", timezone: "UTC" };
+    await assignSession(db, "session", a);
+    // Correcting a link overwrites rather than adding a duplicate.
+    await upsertSessionAssignment(db, "session", {
+      ...a,
+      dayId: "a",
+    });
+    assert.equal(
+      raw.prepare("select count(*) n from workout_plan_links").get()?.n,
+      1,
+    );
+    await upsertSessionAssignment(db, "session", {
+      planId: "plan",
+      dayId: "a",
+      weekStart: "2026-11-30",
+      timezone: "UTC",
+    });
+    assert.equal(
+      raw
+        .prepare("select payload from workout_plan_links where session_id='session'")
+        .get()?.payload,
+      JSON.stringify(a),
+    );
+    // Unlinking removes the link but the workout row survives.
+    await unassignSession(db, "session");
+    assert.equal(
+      raw.prepare("select count(*) n from workout_plan_links").get()?.n,
+      0,
+    );
+    assert.equal(
+      raw.prepare("select count(*) n from workout_sessions").get()?.n,
+      1,
+    );
+    // Linking to a nonexistent plan day is rejected.
+    await assert.rejects(
+      () =>
+        upsertSessionAssignment(db, "session", {
+          planId: "plan",
+          dayId: "missing",
+          weekStart: "2026-11-30",
+          timezone: "UTC",
+        }),
+      /does not belong to a saved plan/,
     );
   } finally {
     raw.close();
