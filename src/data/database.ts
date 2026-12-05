@@ -364,21 +364,97 @@ type SessionRow = { id: string; owner_id: string | null; routine_id: string | nu
 type WorkoutExerciseRow = { id: string; session_id: string; exercise_id: string; exercise_name: string; exercise_type: ExerciseType; sort_order: number };
 type SetRow = { id: string; workout_exercise_id: string; set_number: number; weight: number | null; reps: number | null; unit: WeightUnit; completed_at: string | null; updated_at: string };
 
-async function hydrateSession(row: SessionRow): Promise<WorkoutSession> {
+type PreviousSetRow = { exercise_id: string; set_number: number; weight: number | null; reps: number | null; unit: WeightUnit; session_id: string; ended_at: string | null };
+
+// Hydration used to issue one query per exercise, one per set, one per set's
+// "previous" lookup, and one per session link. A returning user with 146
+// sessions and 2,330 sets therefore ran ~3,250 sequential statements per
+// `listHistory()` call, and Home calls it several times. Batch the reads into a
+// handful of queries while preserving order and the previous-set values.
+const HYDRATE_CHUNK = 400;
+function chunk<T>(values: T[]): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += HYDRATE_CHUNK) chunks.push(values.slice(index, index + HYDRATE_CHUNK));
+  return chunks;
+}
+
+async function hydrateSessions(rows: SessionRow[]): Promise<WorkoutSession[]> {
+  if (!rows.length) return [];
   const db = await database();
-  const exercises = await db.getAllAsync<WorkoutExerciseRow>('SELECT * FROM workout_exercises WHERE session_id=? ORDER BY sort_order', row.id);
-  const hydrated: WorkoutExercise[] = [];
-  for (const e of exercises) {
-    const sets = await db.getAllAsync<SetRow>('SELECT * FROM workout_sets WHERE workout_exercise_id=? ORDER BY set_number', e.id);
-    const workoutSets: WorkoutSet[] = [];
-    for (const s of sets) {
-      const previous = await db.getFirstAsync<{ weight: number | null; reps: number | null; unit: WeightUnit }>(`SELECT ws.weight, ws.reps, ws.unit FROM workout_sets ws JOIN workout_exercises we ON we.id=ws.workout_exercise_id JOIN workout_sessions sess ON sess.id=we.session_id WHERE we.exercise_id=? AND ws.set_number=? AND ws.completed_at IS NOT NULL AND sess.status='completed' ORDER BY sess.ended_at DESC LIMIT 1`, e.exercise_id, s.set_number);
-      workoutSets.push({ id: s.id, workoutExerciseId: s.workout_exercise_id, setNumber: s.set_number, weight: s.weight, reps: s.reps, unit: s.unit, completedAt: s.completed_at, updatedAt: s.updated_at, previous: previous ?? null });
+  const exercisesBySession = new Map<string, WorkoutExerciseRow[]>();
+  const setsByExercise = new Map<string, SetRow[]>();
+  const linkBySession = new Map<string, string>();
+
+  for (const ids of chunk(rows.map((row) => row.id))) {
+    const placeholders = ids.map(() => '?').join(',');
+    for (const exercise of await db.getAllAsync<WorkoutExerciseRow>(`SELECT * FROM workout_exercises WHERE session_id IN (${placeholders}) ORDER BY session_id, sort_order`, ...ids)) {
+      const list = exercisesBySession.get(exercise.session_id) ?? [];
+      list.push(exercise);
+      exercisesBySession.set(exercise.session_id, list);
     }
-    hydrated.push({ id: e.id, sessionId: e.session_id, exerciseId: e.exercise_id, exerciseName: e.exercise_name, exerciseType: e.exercise_type, sortOrder: e.sort_order, sets: workoutSets });
+    for (const link of await db.getAllAsync<{ session_id: string; payload: string }>(`SELECT session_id,payload FROM workout_plan_links WHERE session_id IN (${placeholders})`, ...ids)) {
+      linkBySession.set(link.session_id, link.payload);
+    }
   }
-  const assignment = await db.getFirstAsync<{payload:string}>('SELECT payload FROM workout_plan_links WHERE session_id=?', row.id);
-  return { planAssignment: assignment ? JSON.parse(assignment.payload) : null, id: row.id, ownerId: row.owner_id, routineId: row.routine_id, name: row.name, status: row.status, startedAt: row.started_at, endedAt: row.ended_at, updatedAt: row.updated_at, exercises: hydrated };
+
+  const exerciseIds = [...exercisesBySession.values()].flat().map((exercise) => exercise.id);
+  for (const ids of chunk(exerciseIds)) {
+    const placeholders = ids.map(() => '?').join(',');
+    for (const set of await db.getAllAsync<SetRow>(`SELECT * FROM workout_sets WHERE workout_exercise_id IN (${placeholders}) ORDER BY workout_exercise_id, set_number`, ...ids)) {
+      const list = setsByExercise.get(set.workout_exercise_id) ?? [];
+      list.push(set);
+      setsByExercise.set(set.workout_exercise_id, list);
+    }
+  }
+
+  // One query builds the previous-set lookup for every exercise/set pair. This
+  // preserves the original per-set query semantics exactly: the newest
+  // completed set for that exercise and set number, regardless of which session
+  // is being hydrated.
+  const previousByKey = new Map<string, PreviousSetRow>();
+  for (const previous of await db.getAllAsync<PreviousSetRow>(`
+    SELECT we.exercise_id, ws.set_number, ws.weight, ws.reps, ws.unit, sess.id AS session_id, sess.ended_at
+    FROM workout_sets ws
+    JOIN workout_exercises we ON we.id=ws.workout_exercise_id
+    JOIN workout_sessions sess ON sess.id=we.session_id
+    WHERE ws.completed_at IS NOT NULL AND sess.status='completed' AND sess.ended_at IS NOT NULL
+    ORDER BY sess.ended_at DESC, sess.id DESC
+  `)) {
+    const key = `${previous.exercise_id}:${previous.set_number}`;
+    if (!previousByKey.has(key)) previousByKey.set(key, previous);
+  }
+  const previousFor = (exerciseId: string, setNumber: number) => {
+    const match = previousByKey.get(`${exerciseId}:${setNumber}`);
+    return match ? { weight: match.weight, reps: match.reps, unit: match.unit } : null;
+  };
+
+  return rows.map((row) => {
+    const hydrated: WorkoutExercise[] = (exercisesBySession.get(row.id) ?? []).map((exercise) => ({
+      id: exercise.id,
+      sessionId: exercise.session_id,
+      exerciseId: exercise.exercise_id,
+      exerciseName: exercise.exercise_name,
+      exerciseType: exercise.exercise_type,
+      sortOrder: exercise.sort_order,
+      sets: (setsByExercise.get(exercise.id) ?? []).map((set) => ({
+        id: set.id,
+        workoutExerciseId: set.workout_exercise_id,
+        setNumber: set.set_number,
+        weight: set.weight,
+        reps: set.reps,
+        unit: set.unit,
+        completedAt: set.completed_at,
+        updatedAt: set.updated_at,
+        previous: previousFor(exercise.exercise_id, set.set_number),
+      })),
+    }));
+    const payload = linkBySession.get(row.id);
+    return { planAssignment: payload ? JSON.parse(payload) : null, id: row.id, ownerId: row.owner_id, routineId: row.routine_id, name: row.name, status: row.status, startedAt: row.started_at, endedAt: row.ended_at, updatedAt: row.updated_at, exercises: hydrated };
+  });
+}
+
+async function hydrateSession(row: SessionRow): Promise<WorkoutSession> {
+  return (await hydrateSessions([row]))[0];
 }
 
 export async function getActiveWorkout() {
@@ -386,7 +462,10 @@ export async function getActiveWorkout() {
   return row ? hydrateSession(row) : null;
 }
 export async function getWorkout(id: string) { const db = await database(); const row = await db.getFirstAsync<SessionRow>('SELECT * FROM workout_sessions WHERE id=?', id); return row ? hydrateSession(row) : null; }
-export async function listHistory() { const db = await database(); const rows = await db.getAllAsync<SessionRow>("SELECT * FROM workout_sessions WHERE status='completed' ORDER BY ended_at DESC"); return Promise.all(rows.map(hydrateSession)); }
+export async function listHistory() { const db = await database(); const rows = await db.getAllAsync<SessionRow>("SELECT * FROM workout_sessions WHERE status='completed' ORDER BY ended_at DESC"); return hydrateSessions(rows); }
+// Home only previews a few workouts; hydrate just those rows instead of the
+// entire history.
+export async function listRecentHistory(limit = 3) { const db = await database(); const rows = await db.getAllAsync<SessionRow>("SELECT * FROM workout_sessions WHERE status='completed' ORDER BY ended_at DESC LIMIT ?", Math.max(1, limit)); return hydrateSessions(rows); }
 
 export async function addExerciseToWorkout(sessionId: string, exerciseId: string) {
   const db = await database(); const exerciseRow = await db.getFirstAsync<ExerciseRow>('SELECT * FROM exercises WHERE id=?', exerciseId); if (!exerciseRow) return;
@@ -1119,17 +1198,37 @@ export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[
     for (const row of bundle.coachMemoryCandidates) await db.runAsync('INSERT INTO coach_memory_candidates (id,owner_id,payload,status,created_at,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,payload=excluded.payload,status=excluded.status,updated_at=excluded.updated_at WHERE excluded.updated_at > coach_memory_candidates.updated_at', row.id,row.owner_id,JSON.stringify(row.payload),row.status,row.created_at,row.updated_at);
     for (const row of bundle.coachFactEvidence) await db.runAsync('INSERT OR IGNORE INTO coach_fact_evidence (fact_id,episode_id,candidate_id,owner_id,created_at) VALUES (?,?,?,?,?)',row.fact_id,row.episode_id,row.candidate_id,row.owner_id,row.created_at);
     for (const row of bundle.feedCards ?? []) await mergeFeedCard(db, row);
-    for (const row of bundle.feedFeedback ?? []) {
-      const payload = row.payload;
-      if (!payload || payload.feedbackVersion !== 1 || payload.usefulness !== 'not_useful' || typeof payload.cardId !== 'string' || payload.cardId !== row.card_id) {
-        console.warn(`[feed] quarantined invalid feed feedback ${row.card_id}`);
-        continue;
-      }
-      await db.runAsync(
-        'INSERT INTO fitness_feed_feedback (card_id, owner_id, usefulness, payload, created_at, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(card_id) DO UPDATE SET owner_id=excluded.owner_id, usefulness=excluded.usefulness, payload=excluded.payload, updated_at=excluded.updated_at WHERE excluded.updated_at >= fitness_feed_feedback.updated_at',
-        row.card_id, row.owner_id, 'not_useful', JSON.stringify(payload), row.created_at ?? row.updated_at, row.updated_at,
-      );
-    }
+    for (const row of bundle.feedFeedback ?? []) await mergeFeedFeedbackRow(db, row);
+  }));
+}
+
+export type RemoteFeedFeedbackRow = {
+  card_id: string;
+  owner_id: string | null;
+  payload: unknown;
+  created_at?: string;
+  updated_at: string;
+};
+
+async function mergeFeedFeedbackRow(db: Pick<SQLite.SQLiteDatabase, 'runAsync'>, row: RemoteFeedFeedbackRow) {
+  const payload = row.payload as { feedbackVersion?: unknown; usefulness?: unknown; cardId?: unknown } | null;
+  if (!payload || payload.feedbackVersion !== 1 || payload.usefulness !== 'not_useful' || typeof payload.cardId !== 'string' || payload.cardId !== row.card_id) {
+    console.warn(`[feed] quarantined invalid feed feedback ${row.card_id}`);
+    return;
+  }
+  await db.runAsync(
+    'INSERT INTO fitness_feed_feedback (card_id, owner_id, usefulness, payload, created_at, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(card_id) DO UPDATE SET owner_id=excluded.owner_id, usefulness=excluded.usefulness, payload=excluded.payload, updated_at=excluded.updated_at WHERE excluded.updated_at >= fitness_feed_feedback.updated_at',
+    row.card_id, row.owner_id, 'not_useful', JSON.stringify(payload), row.created_at ?? row.updated_at, row.updated_at,
+  );
+}
+
+// Pulling only the feed keeps externally published cards fresh without
+// re-downloading the entire history on every foreground minute.
+export async function mergeFeedRemoteData(bundle: { cards?: RemoteFeedCardRow[]; feedback?: RemoteFeedFeedbackRow[] }) {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    for (const card of bundle.cards ?? []) await mergeFeedCard(db, card);
+    for (const feedback of bundle.feedback ?? []) await mergeFeedFeedbackRow(db, feedback);
   }));
 }
 

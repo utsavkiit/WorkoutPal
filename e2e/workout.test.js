@@ -302,4 +302,18 @@ describe('Local workout persistence', () => {
     await openHistory();
     await assertLoggedSet();
   });
+
+  it('populates This week and Recent workouts on Home after finishing', async () => {
+    await startAndLogSet();
+    await element(by.id('finish-workout')).tap();
+    // Finishing lands on History; Home is the regression surface.
+    await element(by.id('tab-home')).tap();
+
+    // Regression: a slow or failed history hydration used to leave the strip on
+    // "Loading…" and the recent list empty forever.
+    await visible(element(by.id('home-weekly-progress')));
+    await expect(element(by.id('home-weekly-progress'))).toHaveText('1 workout completed this week');
+    await waitFor(element(by.text('Recent workouts'))).toBeVisible().whileElement(by.id('home-feed')).scroll(400, 'down');
+    await expect(element(by.text('Quick Workout'))).toBeVisible();
+  });
 });

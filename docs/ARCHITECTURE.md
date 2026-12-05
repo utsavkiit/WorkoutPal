@@ -160,7 +160,11 @@ Local SQLite mirrors cards as a read-only store (`fitness_feed_cards`) plus
 owner-scoped seen/read state (`fitness_feed_seen`) and reversible "Not useful"
 feedback (`fitness_feed_feedback`). Cards arrive only from the authenticated
 Supabase pull; the outbox never pushes cards. Feedback is written local-first,
-enqueued, and pushed owner-scoped. `src/feed/weekly.ts` renders the Home "This
+enqueued, and pushed owner-scoped. A full sync pulls cards on launch,
+foreground, sign-in, network recovery, and pull-to-refresh; because an external
+agent can publish at any time, the app also runs a bounded feed-only pull every
+minute while it is active (`pullFeed`), so new cards do not require a relaunch.
+`src/feed/weekly.ts` renders the Home "This
 week" strip from the canonical `getTrainingProgress` helper and its WP-038
 `weeklyAttendance` (all completions) versus `completedDayIds` (specific planned
 sessions fulfilled) split, so an off-plan workout is reported as activity but
@@ -179,7 +183,13 @@ The Home tab replaces the Workout tab label. Home uses one virtualized FlatList
 with a compact workout-overview header (one primary Resume / next-plan / empty /
 plan-complete action, a secondary "Choose a workout" link, and the weekly strip),
 then a bounded preview of the newest insights, then a bounded recent-workouts
-preview. Because an unbounded feed must not push history out of reach, the Home
+preview. History hydration is batched (a constant number of queries for all
+sessions, exercises, sets, links, and previous-set lookups) instead of one query
+per row, and the Home preview hydrates only its newest rows; this keeps the
+once-a-minute refresh from re-running a thousands-of-queries hydration storm on
+every revision. Weekly and recent load failures show a retry affordance rather
+than an indefinite "Loading…" state. Because an unbounded feed must not push
+history out of reach, the Home
 insight preview links to a pushed `/insights` screen that owns the full,
 paginated feed. New cards are never inserted above the viewport while the user
 reads; a watermark-based, accessible "New insights available" control appears
