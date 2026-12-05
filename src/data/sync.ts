@@ -169,6 +169,11 @@ export async function pushPending(session: Session) {
       } else if(item.entity==='coach_data_delete'){
         const {error}=await supabase.rpc('delete_my_coaching_data');
         if(error)throw error;
+      } else if (item.entity === 'feed_card_feedback' && item.operation === 'delete') {
+        const { error } = await supabase.from('fitness_feed_feedback').delete().eq('card_id', item.entity_id).eq('owner_id', session.user.id); if (error) throw error;
+      } else if (item.entity === 'feed_card_feedback') {
+        const feedback = payload as { feedbackVersion: number; cardId: string; usefulness: 'not_useful'; createdAt: string; updatedAt: string };
+        const { error } = await supabase.from('fitness_feed_feedback').upsert({ card_id: feedback.cardId, owner_id: session.user.id, usefulness: feedback.usefulness, payload: feedback, created_at: feedback.createdAt, updated_at: feedback.updatedAt }, { onConflict: 'card_id' }); if (error) throw error;
       }
       await completeOutbox(item.id);
     } catch (error) {
@@ -202,21 +207,23 @@ export async function pushPending(session: Session) {
       client.from('coach_plan_runs').select('*').eq('owner_id',session.user.id),
       client.from('coach_plan_decisions').select('*').eq('owner_id',session.user.id),
       client.from('workout_deletions').select('*').eq('owner_id',session.user.id),
+      client.from('fitness_feed_cards').select('*').eq('owner_id',session.user.id).order('published_at',{ascending:false}).limit(500),
+      client.from('fitness_feed_feedback').select('*').eq('owner_id',session.user.id),
     ]);
-    const pullErrorFor = ([exercises,routines,workouts,preference,coachingProfiles,coachingCheckIns,coachReviews,coachingRequests,coachFeedback,coachProposals,coachMemories,coachSummaries,coachSessions,coachMessages,coachMemoryEpisodes,coachMemoryCandidates,coachFactEvidence,trainingPlans,planRuns,planDecisions,workoutDeletions]: Awaited<ReturnType<typeof pull>>) => exercises.error??routines.error??workouts.error??preference.error??coachingProfiles.error??coachingCheckIns.error??coachReviews.error??coachingRequests.error??coachFeedback.error??coachProposals.error??coachMemories.error??coachSummaries.error??coachSessions.error??coachMessages.error??coachMemoryEpisodes.error??coachMemoryCandidates.error??coachFactEvidence.error??trainingPlans.error??planRuns.error??planDecisions.error??workoutDeletions.error;
-    const [exercises,routines,workouts,preference,coachingProfiles,coachingCheckIns,coachReviews,coachingRequests,coachFeedback,coachProposals,coachMemories,coachSummaries,coachSessions,coachMessages,coachMemoryEpisodes,coachMemoryCandidates,coachFactEvidence,trainingPlans,planRuns,planDecisions,workoutDeletions]=await retryJwtIssuedAtFuture(
+    const pullErrorFor = ([exercises,routines,workouts,preference,coachingProfiles,coachingCheckIns,coachReviews,coachingRequests,coachFeedback,coachProposals,coachMemories,coachSummaries,coachSessions,coachMessages,coachMemoryEpisodes,coachMemoryCandidates,coachFactEvidence,trainingPlans,planRuns,planDecisions,workoutDeletions,feedCards,feedFeedback]: Awaited<ReturnType<typeof pull>>) => exercises.error??routines.error??workouts.error??preference.error??coachingProfiles.error??coachingCheckIns.error??coachReviews.error??coachingRequests.error??coachFeedback.error??coachProposals.error??coachMemories.error??coachSummaries.error??coachSessions.error??coachMessages.error??coachMemoryEpisodes.error??coachMemoryCandidates.error??coachFactEvidence.error??trainingPlans.error??planRuns.error??planDecisions.error??workoutDeletions.error??feedCards.error??feedFeedback.error;
+    const [exercises,routines,workouts,preference,coachingProfiles,coachingCheckIns,coachReviews,coachingRequests,coachFeedback,coachProposals,coachMemories,coachSummaries,coachSessions,coachMessages,coachMemoryEpisodes,coachMemoryCandidates,coachFactEvidence,trainingPlans,planRuns,planDecisions,workoutDeletions,feedCards,feedFeedback]=await retryJwtIssuedAtFuture(
       pull,
       pullErrorFor,
       { onRetry: (attempt, delayMs) => console.info(`[sync] Supabase JWT validation is temporarily behind; retrying pull ${attempt} after ${delayMs}ms`) },
     );
-    const pullError=exercises.error??routines.error??workouts.error??preference.error??coachingProfiles.error??coachingCheckIns.error??coachReviews.error??coachingRequests.error??coachFeedback.error??coachProposals.error??coachMemories.error??coachSummaries.error??coachSessions.error??coachMessages.error??coachMemoryEpisodes.error??coachMemoryCandidates.error??coachFactEvidence.error??trainingPlans.error??planRuns.error??planDecisions.error??workoutDeletions.error;
+    const pullError=exercises.error??routines.error??workouts.error??preference.error??coachingProfiles.error??coachingCheckIns.error??coachReviews.error??coachingRequests.error??coachFeedback.error??coachProposals.error??coachMemories.error??coachSummaries.error??coachSessions.error??coachMessages.error??coachMemoryEpisodes.error??coachMemoryCandidates.error??coachFactEvidence.error??trainingPlans.error??planRuns.error??planDecisions.error??workoutDeletions.error??feedCards.error??feedFeedback.error;
     if (pullError) {
       failed=true;
       if (isJwtIssuedAtFuture(pullError)) console.warn('[sync] pull deferred because Supabase JWT validation is temporarily behind');
       else console.error('[sync] pull failed:', pullError.message);
     } else {
       try {
-        await mergeRemoteData({exercises:exercises.data??[],routines:routines.data??[],workouts:workouts.data??[],preference:preference.data,coachingProfiles:coachingProfiles.data??[],coachingCheckIns:coachingCheckIns.data??[],coachReviews:coachReviews.data??[],coachingRequests:coachingRequests.data??[],coachFeedback:coachFeedback.data??[],coachProposals:coachProposals.data??[],coachMemories:coachMemories.data??[],coachSummaries:coachSummaries.data??[],coachSessions:coachSessions.data??[],coachMessages:coachMessages.data??[],coachMemoryEpisodes:coachMemoryEpisodes.data??[],coachMemoryCandidates:coachMemoryCandidates.data??[],coachFactEvidence:coachFactEvidence.data??[],trainingPlans:trainingPlans.data??[],planRuns:planRuns.data??[],planDecisions:planDecisions.data??[],workoutDeletions:workoutDeletions.data??[]});
+        await mergeRemoteData({exercises:exercises.data??[],routines:routines.data??[],workouts:workouts.data??[],preference:preference.data,coachingProfiles:coachingProfiles.data??[],coachingCheckIns:coachingCheckIns.data??[],coachReviews:coachReviews.data??[],coachingRequests:coachingRequests.data??[],coachFeedback:coachFeedback.data??[],coachProposals:coachProposals.data??[],coachMemories:coachMemories.data??[],coachSummaries:coachSummaries.data??[],coachSessions:coachSessions.data??[],coachMessages:coachMessages.data??[],coachMemoryEpisodes:coachMemoryEpisodes.data??[],coachMemoryCandidates:coachMemoryCandidates.data??[],coachFactEvidence:coachFactEvidence.data??[],trainingPlans:trainingPlans.data??[],planRuns:planRuns.data??[],planDecisions:planDecisions.data??[],workoutDeletions:workoutDeletions.data??[],feedCards:feedCards.data??[],feedFeedback:feedFeedback.data??[]});
       } catch (error) {
         failed=true;
         console.error('[sync] merge failed:', errorMessage(error));

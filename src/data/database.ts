@@ -26,6 +26,21 @@ import {
   episodeSalience,
   reconcileMemoryCandidates,
 } from '../coaching/memoryPipeline';
+import {
+  feedSchema,
+  listFeedCards as listFeedCardsFrom,
+  mergeFeedCard,
+  markFeedCardSeen as markFeedCardSeenFrom,
+  countUnseenFeedCards as countUnseenFeedCardsFrom,
+  hasFeedCardsNewerThan as hasFeedCardsNewerThanFrom,
+  listFeedFeedback as listFeedFeedbackFrom,
+  saveFeedNotUseful as saveFeedNotUsefulFrom,
+  undoFeedNotUseful as undoFeedNotUsefulFrom,
+  FeedListItem,
+  FeedCardFeedbackV1,
+  RemoteFeedCardRow,
+} from './feedStore';
+import { FEED_FIXTURE_WIRES } from '../feed/fixtures';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let initializePromise: Promise<void> | null = null;
@@ -179,7 +194,7 @@ CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(se
 
 async function initializeDatabaseOnce() {
   const db = await database();
-  await db.execAsync(schema + planSchema);
+  await db.execAsync(schema + planSchema + feedSchema);
   const pref = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM preferences');
   if (!pref?.count) await db.runAsync('INSERT INTO preferences VALUES (?, ?, ?, ?)', 'local', 'lb', 90, now());
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
@@ -190,7 +205,23 @@ async function initializeDatabaseOnce() {
       );
     }
   }));
-  if (process.env.EXPO_PUBLIC_E2E_FIXTURES === '1') { await seedE2ECoachRoutineProposal(db); await seedE2EWeeklyPlan(db); }
+  if (process.env.EXPO_PUBLIC_E2E_FIXTURES === '1') { await seedE2ECoachRoutineProposal(db); await seedE2EWeeklyPlan(db); await seedE2EFeedCards(db); }
+}
+
+async function seedE2EFeedCards(db: SQLite.SQLiteDatabase) {
+  const base = '2026-12-04T12:00:00.000Z';
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    for (const [index, wire] of FEED_FIXTURE_WIRES.entries()) {
+      await mergeFeedCard(db, {
+        id: `fe000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+        owner_id: null,
+        payload: wire,
+        created_at: base,
+        published_at: new Date(new Date(base).getTime() - index * 60_000).toISOString(),
+        archived_at: null,
+      });
+    }
+  }));
 }
 
 async function seedE2ECoachRoutineProposal(db: SQLite.SQLiteDatabase) {
@@ -521,6 +552,7 @@ export async function attachLocalOwner(ownerId: string) {
     await db.runAsync('UPDATE coach_session_summaries SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE coach_chat_sessions SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE coach_chat_messages SET owner_id=? WHERE owner_id IS NULL', ownerId);
+    await db.runAsync('UPDATE fitness_feed_feedback SET owner_id=? WHERE owner_id IS NULL', ownerId);
   }));
 }
 
@@ -983,7 +1015,7 @@ async function removeDeletedWorkouts(db: SQLite.SQLiteDatabase, ids: Iterable<st
   }
 }
 
-export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[]; workouts: any[]; preference: any | null; coachingProfiles: any[]; coachingCheckIns: any[]; coachReviews: any[]; coachingRequests: any[]; coachFeedback: any[]; coachProposals: any[]; coachMemories: any[]; coachSummaries: any[]; coachSessions: any[]; coachMessages: any[]; coachMemoryEpisodes: any[]; coachMemoryCandidates: any[]; coachFactEvidence: any[]; trainingPlans?: any[]; planRuns?: any[]; planDecisions?: any[]; workoutDeletions?: any[] }) {
+export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[]; workouts: any[]; preference: any | null; coachingProfiles: any[]; coachingCheckIns: any[]; coachReviews: any[]; coachingRequests: any[]; coachFeedback: any[]; coachProposals: any[]; coachMemories: any[]; coachSummaries: any[]; coachSessions: any[]; coachMessages: any[]; coachMemoryEpisodes: any[]; coachMemoryCandidates: any[]; coachFactEvidence: any[]; trainingPlans?: any[]; planRuns?: any[]; planDecisions?: any[]; workoutDeletions?: any[]; feedCards?: RemoteFeedCardRow[]; feedFeedback?: any[] }) {
   const db = await database();
   const remoteReviews = classifyRemoteCoachReviews(bundle.coachReviews);
   for (const [id, errors] of remoteReviews.rejected) console.warn(`[sync] quarantined invalid remote coach review ${id}:`, errors.join(' '));
@@ -1086,6 +1118,18 @@ export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[
     for (const row of bundle.coachMemoryEpisodes) await db.runAsync('INSERT INTO coach_memory_episodes (id,owner_id,session_id,payload,salience,created_at,consolidated_at,archived_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,payload=excluded.payload,salience=excluded.salience,consolidated_at=excluded.consolidated_at,archived_at=excluded.archived_at', row.id,row.owner_id,row.session_id,JSON.stringify(row.payload),row.salience,row.created_at,row.consolidated_at,row.archived_at);
     for (const row of bundle.coachMemoryCandidates) await db.runAsync('INSERT INTO coach_memory_candidates (id,owner_id,payload,status,created_at,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,payload=excluded.payload,status=excluded.status,updated_at=excluded.updated_at WHERE excluded.updated_at > coach_memory_candidates.updated_at', row.id,row.owner_id,JSON.stringify(row.payload),row.status,row.created_at,row.updated_at);
     for (const row of bundle.coachFactEvidence) await db.runAsync('INSERT OR IGNORE INTO coach_fact_evidence (fact_id,episode_id,candidate_id,owner_id,created_at) VALUES (?,?,?,?,?)',row.fact_id,row.episode_id,row.candidate_id,row.owner_id,row.created_at);
+    for (const row of bundle.feedCards ?? []) await mergeFeedCard(db, row);
+    for (const row of bundle.feedFeedback ?? []) {
+      const payload = row.payload;
+      if (!payload || payload.feedbackVersion !== 1 || payload.usefulness !== 'not_useful' || typeof payload.cardId !== 'string' || payload.cardId !== row.card_id) {
+        console.warn(`[feed] quarantined invalid feed feedback ${row.card_id}`);
+        continue;
+      }
+      await db.runAsync(
+        'INSERT INTO fitness_feed_feedback (card_id, owner_id, usefulness, payload, created_at, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(card_id) DO UPDATE SET owner_id=excluded.owner_id, usefulness=excluded.usefulness, payload=excluded.payload, updated_at=excluded.updated_at WHERE excluded.updated_at >= fitness_feed_feedback.updated_at',
+        row.card_id, row.owner_id, 'not_useful', JSON.stringify(payload), row.created_at ?? row.updated_at, row.updated_at,
+      );
+    }
   }));
 }
 
@@ -1223,4 +1267,33 @@ async function seedE2EWeeklyPlan(db: SQLite.SQLiteDatabase) {
   const timestamp = now();
   const run: PlanRun = {version:1,id,requestId:id,replayOf:null,createdAt:timestamp,completedAt:timestamp,status:'succeeded',input:{version:1,context,currentPlan:null,requestedAt:timestamp},provider:'fixture',requestedModel:'deterministic-fixture',returnedModel:'deterministic-fixture',modelVersionUnavailableReason:null,promptVersion:'fixture-v1',messages:[],parameters:{},tools:[],toolCalls:[],rawResponse:null,proposal:{name:'Three day strength',rationale:'Three sessions matching your available workout days.',limitations:['Local E2E fixture, not a generated coaching result.'],days:[1,2,3].map(n=>({id:`day-${n}`,name:`Strength ${n}`,rationale:'Practice the supported press.',evidenceWorkoutIds:[],exercises:[{exerciseId:exercise.id,name:exercise.name,type:exercise.type,setCount:1}]}))},validationErrors:[],error:null,providerRequestId:null,usage:null,inputHash:'fixture',codeVersion:'fixture',outputSchemaVersion:1};
   await insertRun(db,run);
+}
+
+// --- Personalized fitness feed (WP-039) ---
+
+export async function listFeedCards(opts: Parameters<typeof listFeedCardsFrom>[1] = {}) {
+  return listFeedCardsFrom(await database(), opts);
+}
+export async function markFeedCardSeen(cardId: string) {
+  await markFeedCardSeenFrom(await database(), cardId);
+}
+export async function countUnseenFeedCards() {
+  return countUnseenFeedCardsFrom(await database());
+}
+export async function hasFeedCardsNewerThan(watermark: { publishedAt: string; id: string } | null) {
+  return hasFeedCardsNewerThanFrom(await database(), watermark);
+}
+export async function listFeedFeedback(): Promise<FeedCardFeedbackV1[]> {
+  return listFeedFeedbackFrom(await database());
+}
+export async function saveFeedNotUseful(cardId: string): Promise<FeedCardFeedbackV1> {
+  const db = await database();
+  const feedback = await saveFeedNotUsefulFrom(db, cardId);
+  await enqueue('feed_card_feedback', cardId, 'upsert', feedback);
+  return feedback;
+}
+export async function undoFeedNotUseful(cardId: string): Promise<void> {
+  const db = await database();
+  await undoFeedNotUsefulFrom(db, cardId);
+  await enqueue('feed_card_feedback', cardId, 'delete', { card_id: cardId, updated_at: now() });
 }

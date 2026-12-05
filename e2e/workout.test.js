@@ -4,7 +4,7 @@ const visible = async (target) => waitFor(target).toBeVisible().withTimeout(1500
 
 async function launch() {
   await device.launchApp({ newInstance: true, permissions: { notifications: 'NO' } });
-  await visible(element(by.text('Ready to train?')));
+  await visible(element(by.id('screen-home-title')));
 }
 
 async function startAndLogSet() {
@@ -21,6 +21,7 @@ async function startAndLogSet() {
 }
 
 async function openHistory(name = 'Quick Workout') {
+  await element(by.id('tab-history')).tap();
   await visible(element(by.text(name)));
   await element(by.text(name)).tap();
   await visible(element(by.text('Workout details')));
@@ -139,8 +140,8 @@ describe('Local workout persistence', () => {
     await visible(element(by.text('1 of 3 workouts completed this week')));
     await device.terminateApp();
     await launch();
-    await visible(element(by.text('1 of 3 workouts completed this week')));
-    await expect(element(by.id('start-plan-day-2'))).toBeVisible();
+    await visible(element(by.text('1 of 3 planned workouts completed')));
+    await expect(element(by.id('start-next-workout'))).toBeVisible();
     await expect(element(by.id('resume-workout'))).not.toExist();
     await element(by.id('tab-history')).tap();
     await openHistory('Strength 1');
@@ -179,7 +180,7 @@ describe('Local workout persistence', () => {
     await device.terminateApp();
     await launch();
     await visible(element(by.text('My strength week')));
-    await expect(element(by.text('0 of 2 workouts completed this week'))).toBeVisible();
+    await expect(element(by.text('0 of 2 planned workouts completed'))).toBeVisible();
   });
 
   it('credits a Saved workout toward the weekly total without advancing plan days', async () => {
@@ -208,9 +209,11 @@ describe('Local workout persistence', () => {
     await visible(element(by.text('0 of 4 workouts completed this week')));
 
     // Complete a Saved workout launched outside a plan day.
-    await element(by.id('tab-workout')).tap();
-    await visible(element(by.text('Coach Full Body')));
-    await element(by.text('Coach Full Body')).tap();
+    await element(by.id('tab-home')).tap();
+    await element(by.label('Choose a workout')).tap();
+    await visible(element(by.text('Saved workouts')));
+    await element(by.label('Routine options for Coach Full Body')).tap();
+    await element(by.text('Start workout')).tap();
     await visible(element(by.label('Set 1 weight')).atIndex(0));
     await element(by.label('Set 1 weight')).atIndex(0).replaceText('135');
     await element(by.label('Set 1 reps')).atIndex(0).replaceText('8');
@@ -247,5 +250,56 @@ describe('Local workout persistence', () => {
     await visible(element(by.text('Forget this memory?')));
     await element(by.text('Forget')).tap();
     await expect(element(by.text('I prefer short workouts'))).not.toExist();
+  });
+
+  it('renders personalized insights with evidence, charts, and reversible Not useful', async () => {
+    await visible(element(by.text('Your insights')));
+    await visible(element(by.text('Your back squat is getting heavier')));
+    await visible(element(by.text('Back squat progression')));
+    await visible(element(by.text('25 lb')));
+
+    // Evidence stays collapsed until requested. The card can start below the
+    // fold on a small simulator, so reveal the control before tapping.
+    await waitFor(element(by.text('Show evidence')).atIndex(0)).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
+    await element(by.text('Show evidence')).atIndex(0).tap();
+    await visible(element(by.text('Hide evidence')));
+    await waitFor(element(by.text('exercise: Back Squat'))).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
+
+    // Not useful is acknowledged and reversible inline.
+    await waitFor(element(by.text('Not useful')).atIndex(0)).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
+    await element(by.text('Not useful')).atIndex(0).tap();
+    await visible(element(by.text('Hidden from your feed')));
+    await element(by.text('Undo')).atIndex(0).tap();
+    await waitFor(element(by.text('Your back squat is getting heavier'))).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'up');
+
+    // Workout controls stay reachable with the feed present.
+    await waitFor(element(by.id('start-empty-workout'))).toBeVisible().whileElement(by.id('home-feed')).scroll(300, 'up');
+    await expect(element(by.id('start-empty-workout'))).toBeVisible();
+
+    // The bounded Home preview opens the full, paginated insights feed.
+    await waitFor(element(by.id('view-all-insights'))).toBeVisible().whileElement(by.id('home-feed')).scroll(800, 'down');
+    await element(by.id('view-all-insights')).tap();
+    await visible(element(by.id('screen-insights-title')));
+    await element(by.label('Back')).tap();
+    // Home deliberately preserves the reader's scroll position, so scroll back
+    // to the top heading rather than assuming it is already on screen.
+    await waitFor(element(by.id('screen-home-title'))).toBeVisible().whileElement(by.id('home-feed')).scroll(500, 'up');
+    await expect(element(by.id('screen-home-title'))).toBeVisible();
+  });
+
+  it('keeps workout logging working alongside the insights feed', async () => {
+    await element(by.id('start-empty-workout')).tap();
+    await element(by.text('Add exercise')).tap();
+    await element(by.id('exercise-search')).replaceText('Barbell Bench Press');
+    await element(by.label('Select Barbell Bench Press')).tap();
+    await visible(element(by.label('Set 1 weight')));
+    await element(by.label('Set 1 weight')).replaceText('135');
+    await element(by.label('Set 1 reps')).replaceText('8');
+    await element(by.label('Complete set')).atIndex(0).tap();
+    await element(by.text('Skip')).tap();
+    await element(by.id('finish-workout')).tap();
+    await element(by.id('tab-history')).tap();
+    await openHistory();
+    await assertLoggedSet();
   });
 });
