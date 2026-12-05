@@ -40,3 +40,11 @@ test('generation key changes when feedback changes the next coaching context', (
   const after = buildCoachingContext({ ...base, priorReviewDecision: { feedbackId: 'feedback', reviewId: 'review', usefulness: 'not_helpful', tone: 'too_direct', note: 'Only two days next week.', updatedAt: '2026-09-13T13:00:00.000Z' } }).generationKey;
   assert.notEqual(before, after);
 });
+
+test('generation keys survive JSON object key reordering during cloud sync', () => {
+  const metrics = calculateWeeklyCoachingMetrics([], profile(), new Date('2026-09-13T12:00:00Z'));
+  const currentPlan = {version:1 as const,id:'plan',name:'Strength',days:[],timezone:'UTC',effectiveWeek:'2026-09-07',createdAt:'2026-09-07T12:00:00Z',sourceRunId:null,rationale:'Consistency'};
+  const base = {profile:profile(),metrics,workouts:[],currentRoutine:null,currentPlan};
+  const reordered = Object.fromEntries(Object.entries(currentPlan).reverse()) as typeof currentPlan;
+  assert.equal(buildCoachingContext(base).generationKey,buildCoachingContext({...base,currentPlan:reordered}).generationKey);
+});

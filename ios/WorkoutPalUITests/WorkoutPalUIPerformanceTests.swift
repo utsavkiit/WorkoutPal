@@ -165,8 +165,8 @@ final class WorkoutPalUIPerformanceTests: XCTestCase {
       medianBudget: 0.8,
       worstBudget: 1.6,
       prepare: { self.launch() },
-      action: { self.app.buttons["tab-routines"].tap() },
-      waitForResult: { self.waitUntil(timeout: 5) { self.app.staticTexts["screen-routines-title"].exists } }
+      action: { self.app.buttons["tab-plan"].tap() },
+      waitForResult: { self.waitUntil(timeout: 5) { self.app.staticTexts["screen-plan-title"].exists } }
     )
   }
 

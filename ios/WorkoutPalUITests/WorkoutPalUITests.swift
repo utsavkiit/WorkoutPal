@@ -73,9 +73,9 @@ final class WorkoutPalUITests: XCTestCase {
     launch()
     XCTAssertTrue(app.staticTexts["No routines yet"].exists)
 
-    app.buttons["tab-routines"].tap()
-    XCTAssertTrue(app.staticTexts["screen-routines-title"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["Build your first routine"].exists)
+    app.buttons["tab-plan"].tap()
+    XCTAssertTrue(app.staticTexts["screen-plan-title"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Your week, in order"].exists)
 
     app.buttons["tab-history"].tap()
     XCTAssertTrue(app.staticTexts["screen-history-title"].waitForExistence(timeout: 5))
@@ -111,7 +111,8 @@ final class WorkoutPalUITests: XCTestCase {
   @MainActor
   func testRoutineCreateEditDuplicateDeleteLifecycle() throws {
     launch()
-    app.buttons["tab-routines"].tap()
+    app.buttons["tab-plan"].tap()
+    tapScrollableButton("Saved workouts")
     app.buttons["New routine"].tap()
 
     app.buttons["Save routine"].tap()
@@ -133,7 +134,8 @@ final class WorkoutPalUITests: XCTestCase {
 
     XCTAssertTrue(app.buttons["Open routine Push Day"].waitForExistence(timeout: 5))
     relaunchPreservingData()
-    app.buttons["tab-routines"].tap()
+    app.buttons["tab-plan"].tap()
+    tapScrollableButton("Saved workouts")
     app.buttons["Open routine Push Day"].tap()
     replaceText(app.textFields["Routine name"], with: "Upper Day")
     app.textFields["Routine name"].typeText("\n")

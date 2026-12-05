@@ -215,3 +215,19 @@ exit status.
 - Fixed repeated Supabase auth subscriptions, duplicate session updates, concurrent sync calls, and startup sync before SQLite initialization.
 - Direct CLI workout counting still requires completing the Mac's Supabase CLI login. App-level authenticated push and pull has succeeded.
 - Still validate offline/online recovery, notification delivery, background behavior, accessibility, and the eventual TestFlight production path.
+
+## Automatic build cleanup
+
+The simulator, UI-test, performance-test, and `npm run build:ios:device` scripts
+run conservative cleanup before building. Only verified WorkoutPal DerivedData
+under `/private/tmp`, known WorkoutPal test-result directories, and known
+build/test logs older than seven days qualify. Cleanup keeps the two newest
+build caches and the output directory used by the current command. It skips
+cleanup if any Xcode build is running, rejects symlinks and unexpected directory
+contents, and does not touch source worktrees, device data, Pods, or general
+system caches. Direct Xcode GUI builds do not invoke this script.
+
+Use `npm run clean:builds` to preview candidates or
+`npm run clean:builds -- --apply` to remove them. To keep another cache, append
+`--keep /absolute/path`. For signed device builds use `npm run build:ios:device`;
+`WORKOUTPAL_DEVICE_BUILD_DIR` optionally selects a cache directory.

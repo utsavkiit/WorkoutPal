@@ -116,6 +116,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [ready, revision, load]);
   const runCoachCycle = useCallback(async () => {
     if (!ready) return;
+    refresh();
     const decision = await scheduleWeeklyCoachReview().catch((error) => {
       console.warn("[coach] weekly schedule failed:", error);
       return null;
@@ -159,6 +160,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       network.remove();
     };
   }, [runCoachCycle, syncNow]);
+  useEffect(() => { if (!ready) return; const timer = setInterval(refresh, 60_000); return () => clearInterval(timer); }, [ready, refresh]);
   const startTimer = useCallback(async () => {
     const end = Date.now() + preferences.restSeconds * 1000;
     setTimerEnd(end);

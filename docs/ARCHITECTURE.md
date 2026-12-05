@@ -57,6 +57,83 @@ committed native iOS project. Coach chat is one feature surface inside that app;
 it reuses the existing coaching profile, workout metrics, authentication,
 SQLite lifecycle, and synchronization infrastructure.
 
+## Weekly training plans
+
+The **Plan** tab replaces the routines tab. Existing routines remain editable
+under **Saved workouts** and can still start standalone workouts. An adopted
+plan snapshots one to seven ordered days and their exercise prescriptions;
+edits to a saved workout do not change that snapshot. The Home screen suggests
+the first incomplete day, while Plan shows every day. Days have no assigned
+calendar dates. Users may train out of order or repeat a day.
+
+Training weeks begin Monday in the plan's saved timezone. The first plan starts
+in the current week; replacements begin next week. A session retains the plan,
+day, timezone, and week captured when it started, including across a Monday
+boundary. A finished session with at least one completed set counts once for its
+day. Empty, active, standalone, and other-week sessions do not count. Deleting a
+session or removing its completed sets recomputes progress. Midweek plan
+adjustment is intentionally deferred.
+
+`src/plans/model.ts` owns week selection and progress. SQLite stores immutable
+`training_plans`, `coach_plan_runs`, and `coach_plan_decisions` payloads, with
+`workout_plan_links` associating sessions. Plan adoption, decision, and outbox
+write share one serialized transaction. The remote adoption RPC performs the
+same atomic operation with owner-scoped foreign keys and RLS. New fields are
+additive; historical routines and sessions need no fabricated association.
+Deletion tombstones are reconciled before pushing the outbox and block server
+resurrection by stale devices. Concurrent conflicting adoptions fail explicitly
+rather than overwriting an immutable decision.
+
+`coach-plan` generates a whole-plan proposal from a bounded snapshot of current
+goals, preferences, catalog, recent completed workouts (including this week),
+consented check-ins and memories, prior feedback, and the current plan. It checks
+current server consent before invoking the configured model. It creates a run
+before the model call and persists the terminal result before returning. The
+client validates again before storing it. Acceptance rejects stale context and
+never occurs automatically. Legacy routine recommendations remain available;
+old records are not represented as fully replayable weekly recommendations.
+
+Each new run preserves its request/replay lineage, full input, exact messages,
+prompt and output-schema versions, SHA-256 request fingerprint, provider,
+requested and returned model identifiers, SDK parameters, deployment version,
+wire request, provider response, usage, validation errors, and failure state.
+Prompt v2 retains every captured workout and completed set while omitting
+redundant set IDs and timestamps from model messages; the full evidence remains
+in the immutable input snapshot. Raw request/response capture is explicitly
+enabled in AI SDK 7.
+This generation path uses no tools; its tool schemas and calls are explicitly
+empty. Provider aliases may move and immutable model weight versions may be
+unavailable; the record says so. Replay reproduces the captured inputs, not a
+guarantee of identical probabilistic output. Retries and replays append new runs;
+replays cannot be adopted. A timed-out processing record remains visible and
+can be retried after fifteen minutes.
+
+Generation history and rationale are available offline after synchronization.
+Audit data is retained until **Delete coaching data** or account deletion;
+deleting coaching data removes runs and decisions but keeps adopted training
+plans as user-owned training artifacts, matching saved-routine retention.
+Model inputs and outputs can contain sensitive workout and preference data;
+they are owner-readable, server-written, and never included in public client
+bundles or ordinary logs.
+
+Deploy the migrations and `supabase functions deploy coach-plan` before shipping
+this app version. Optional server-only `COACH_PLAN_PROVIDER` and `COACH_PLAN_MODEL`
+select a dedicated weekly-plan model; absent overrides, generation inherits the
+existing Coach configuration. Replays keep the original recorded model unless
+an explicit override is supplied. The internal replay command uses the same owner JWT import as
+the Coach lab:
+
+```sh
+npm run coach:lab:auth -- --device <device-id>
+npm run coach:plan:replay -- <run-id>
+npm run coach:plan:replay -- <run-id> --model <model> --prompt-file <file>
+```
+
+Overrides create a separate audit record and print the before/after proposals.
+The ignored `.coach-lab/session.json` contains only the temporary access token;
+never commit it. `supabase/tests/weekly_plans.sql` is a rollback-safe owner,
+immutability, adoption, deletion, and isolation regression suite.
+
 ## Component responsibilities
 
 | Component | Responsibility | Primary source files |
@@ -577,3 +654,5 @@ Keep descriptions tied to implemented behavior. Clearly label roadmap items and
 known limitations. When behavior changes, update the affected diagram, sequence,
 tables, failure modes, source-file map, and test commands rather than appending a
 chronological change log.
+
+Weekly-plan generations record an explicit low reasoning effort and a 16,384-token output ceiling so supported providers reserve capacity for the final proposal. Replays retain the original run parameters, including older runs without this setting.

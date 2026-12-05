@@ -17,3 +17,6 @@ web-build/
 ios/build-detox/
 artifacts/
 .coach-lab/
+# Python build-cleanup test caches
+__pycache__/
+*.pyc

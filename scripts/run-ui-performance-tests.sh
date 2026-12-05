@@ -11,6 +11,8 @@ results_root="${UI_PERF_RESULTS_DIR:-$(mktemp -d /private/tmp/workoutpal-ui-perf
 result_bundle="$results_root/WorkoutPalPerformance.xcresult"
 derived_data="${UI_PERF_DERIVED_DATA:-/private/tmp/WorkoutPalUIPerformanceDerivedData}"
 
+python3 "$repo_root/scripts/cleanup-builds.py" --apply --keep "$derived_data" --keep "$results_root"
+
 mkdir -p "$results_root"
 
 echo "Running WorkoutPal UI performance tests on: $destination"
