@@ -1,8 +1,9 @@
 import * as Network from 'expo-network';
 import { Session } from '@supabase/supabase-js';
-import { attachLocalOwner, completeOutbox, failOutbox, getOutbox, mergeRemoteData, mergeWorkoutDeletions } from './database';
+import { attachLocalOwner, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
 import { supabase } from './supabase';
 import { Routine, WorkoutSession } from '../types';
+import { RemoteFeedCardRow } from './feedStore';
 import { CoachingCheckInV1, CoachingProfileV1 } from '../coaching/goals';
 import { StoredCoachReviewV1 } from '../coaching/reviews';
 import { CoachingGenerationRequestV1 } from '../coaching/workflow';
@@ -236,4 +237,29 @@ export async function pushPending(session: Session) {
     }
   }
   return failed ? 'error' as const : 'idle' as const;
+}
+
+// Feed cards are published by an external agent at arbitrary times, so a full
+// sync that only runs on launch/foreground would leave them invisible while the
+// app stays open. This bounded pull refreshes only the feed mirror.
+export async function pullFeed(session: Session) {
+  if (!supabase) return 'offline' as const;
+  const client = supabase;
+  const network = await Network.getNetworkStateAsync();
+  if (!network.isConnected) return 'offline' as const;
+  const pull = () => Promise.all([
+    client.from('fitness_feed_cards').select('*').eq('owner_id', session.user.id).order('published_at', { ascending: false }).limit(500),
+    client.from('fitness_feed_feedback').select('*').eq('owner_id', session.user.id),
+  ]);
+  const [cards, feedback] = await retryJwtIssuedAtFuture(pull, ([cardResult, feedbackResult]) => cardResult.error ?? feedbackResult.error);
+  const error = cards.error ?? feedback.error;
+  if (error) {
+    console.warn('[feed] pull failed:', error.message);
+    return 'error' as const;
+  }
+  await mergeFeedRemoteData({
+    cards: (cards.data ?? []) as RemoteFeedCardRow[],
+    feedback: feedback.data ?? [],
+  });
+  return 'idle' as const;
 }

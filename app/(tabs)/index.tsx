@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Card, Screen } from "../../src/components/ui";
 import { useApp } from "../../src/context/AppContext";
 import { useTheme } from "../../src/theme";
-import { getTrainingProgress, listHistory } from "../../src/data/database";
+import { getTrainingProgress, listRecentHistory } from "../../src/data/database";
 import { WorkoutSession } from "../../src/types";
 import { workoutDuration } from "../../src/utils";
 import { useFeed } from "../../src/feed/useFeed";
@@ -26,19 +26,25 @@ export default function HomeScreen() {
   const { feed, status, error, hasMore, refreshing, newAvailable, reload, onRefresh, applyNew, onNotUseful, onUndo, onViewableItemsChanged, viewabilityConfig } =
     useFeed(HOME_PREVIEW, { paginate: false });
   const [recent, setRecent] = useState<WorkoutSession[]>([]);
+  const [recentFailed, setRecentFailed] = useState(false);
+  const [recentAttempt, setRecentAttempt] = useState(0);
   const [hasPlan, setHasPlan] = useState<boolean | null>(null);
 
   useEffect(() => {
     let alive = true;
-    listHistory()
+    setRecentFailed(false);
+    listRecentHistory(3)
       .then((history) => {
-        if (alive) setRecent(history.slice(0, 3));
+        if (alive) setRecent(history);
       })
-      .catch(() => {});
+      .catch((error: unknown) => {
+        console.warn("[home] recent workouts failed:", error);
+        if (alive) setRecentFailed(true);
+      });
     return () => {
       alive = false;
     };
-  }, [revision]);
+  }, [revision, recentAttempt]);
 
   useEffect(() => {
     let alive = true;
@@ -46,7 +52,8 @@ export default function HomeScreen() {
       .then((progress) => {
         if (alive) setHasPlan(!!progress);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        console.warn("[home] plan lookup failed:", error);
         if (alive) setHasPlan(null);
       });
     return () => {
@@ -184,13 +191,20 @@ export default function HomeScreen() {
               </View>
             </Pressable>
           ))
+        ) : recentFailed ? (
+          <View style={{ gap: 4 }}>
+            <Text style={{ color: t.secondary }}>Couldn't load recent workouts.</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Retry recent workouts" onPress={() => setRecentAttempt((value) => value + 1)}>
+              <Text style={{ color: t.accentDark, fontWeight: "700" }}>Retry</Text>
+            </Pressable>
+          </View>
         ) : (
           <Text style={{ color: t.secondary }}>Completed workouts will appear here.</Text>
         )}
       </View>
       );
     },
-    [recent, router, hasMore, t, firstUse],
+    [recent, recentFailed, router, hasMore, t, firstUse],
   );
 
   return (

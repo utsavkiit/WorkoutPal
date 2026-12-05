@@ -23,7 +23,7 @@ import {
   scheduleWeeklyCoachReview,
 } from "../data/database";
 import { currentSession, handleAuthUrl, supabase } from "../data/supabase";
-import { pushPending } from "../data/sync";
+import { pullFeed, pushPending } from "../data/sync";
 import { SyncStatus, UserPreferences, WorkoutSession } from "../types";
 import {
   cancelRestNotification,
@@ -160,7 +160,32 @@ export function AppProvider({ children }: PropsWithChildren) {
       network.remove();
     };
   }, [runCoachCycle, syncNow]);
-  useEffect(() => { if (!ready) return; const timer = setInterval(refresh, 60_000); return () => clearInterval(timer); }, [ready, refresh]);
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    // Externally published insight cards never trigger a device event, so Home
+    // polls the bounded feed while the app is active. Local UI state still
+    // refreshes every minute even without a signed-in session.
+    const tick = async () => {
+      if (session && AppState.currentState === "active") {
+        try {
+          const result = await pullFeed(session);
+          if (!cancelled && result === "idle") {
+            setRevision((value) => value + 1);
+            return;
+          }
+        } catch (error) {
+          console.warn("[feed] background refresh failed:", error);
+        }
+      }
+      if (!cancelled) refresh();
+    };
+    const timer = setInterval(tick, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [ready, session, refresh]);
   const startTimer = useCallback(async () => {
     const end = Date.now() + preferences.restSeconds * 1000;
     setTimerEnd(end);
