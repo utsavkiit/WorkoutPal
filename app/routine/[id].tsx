@@ -65,7 +65,7 @@ export default function RoutineEditor() {
         })),
       });
       refresh();
-      router.replace("/routines");
+      router.replace("/saved-workouts");
     } catch (error) {
       console.error("Failed to save routine", error);
       Alert.alert(

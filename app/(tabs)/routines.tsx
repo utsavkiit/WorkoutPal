@@ -1,150 +1,107 @@
 import React, { useEffect, useState } from "react";
-import {
-  Alert,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import {
-  archiveRoutine,
-  duplicateRoutine,
-  listRoutines,
-} from "../../src/data/database";
+import { Screen, PrimaryButton, Card } from "../../src/components/ui";
+import { WeeklyPlan } from "../../src/components/WeeklyPlan";
 import { useApp } from "../../src/context/AppContext";
-import { Routine } from "../../src/types";
-import { Card, EmptyState, Screen } from "../../src/components/ui";
 import { useTheme } from "../../src/theme";
+import { listTrainingPlans } from "../../src/data/database";
+import { TrainingPlan, selectPlan } from "../../src/plans/model";
+import { requestWeeklyPlan } from "../../src/services/weeklyPlan";
 
-export default function Routines() {
+export default function PlanScreen() {
   const t = useTheme();
   const router = useRouter();
   const { revision, refresh } = useApp();
-  const [items, setItems] = useState<Routine[]>([]);
+  const [plans, setPlans] = useState<TrainingPlan[]>([]);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    listRoutines().then(setItems);
+    listTrainingPlans()
+      .then(setPlans)
+      .catch((e) => Alert.alert("Plan unavailable", e.message));
   }, [revision]);
-  const menu = (r: Routine) =>
-    Alert.alert(r.name, undefined, [
-      { text: "Edit", onPress: () => router.push(`/routine/${r.id}`) },
-      {
-        text: "Duplicate",
-        onPress: async () => {
-          await duplicateRoutine(r.id);
-          refresh();
-        },
-      },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          await archiveRoutine(r.id);
-          refresh();
-        },
-      },
-      { text: "Cancel", style: "cancel" },
-    ]);
+  const current = selectPlan(plans);
+  const upcoming = plans
+    .filter((p) => p.effectiveWeek > (current?.effectiveWeek ?? ""))
+    .filter((p) => p.id !== current?.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const generate = async () => {
+    setBusy(true);
+    try {
+      const run = await requestWeeklyPlan();
+      refresh();
+      router.push(`/coach/plan/${run.id}`);
+    } catch (e) {
+      Alert.alert("Plan not ready", (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Screen>
-      <View style={styles.header}>
+      <ScrollView
+        testID="weekly-plan-scroll"
+        contentContainerStyle={{ padding: 20, paddingBottom: 120, gap: 16 }}
+      >
         <Text
-          testID="screen-routines-title"
-          style={[styles.title, { color: t.text }]}
+          testID="screen-plan-title"
+          style={{ fontSize: 32, fontWeight: "900", color: t.text }}
         >
-          Routines
+          Plan
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New routine"
-          onPress={() => router.push("/routine/new")}
-          style={[styles.add, { backgroundColor: t.accent }]}
-        >
-          <Ionicons name="add" size={25} color="#07150C" />
-        </Pressable>
-      </View>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
-        contentContainerStyle={styles.list}
-        ListEmptyComponent={
-          <EmptyState
-            icon="📋"
-            title="Build your first routine"
-            body="Choose exercises once, then start training in seconds."
-          />
-        }
-        renderItem={({ item }) => (
-          <Card style={styles.card}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open routine ${item.name}`}
-              onPress={() => router.push(`/routine/${item.id}`)}
-              onLongPress={() => menu(item)}
-              style={styles.openRoutine}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.name, { color: t.text }]}>
-                  {item.name}
-                </Text>
-                <Text
-                  numberOfLines={2}
-                  style={[styles.detail, { color: t.secondary }]}
-                >
-                  {item.exercises.length
-                    ? item.exercises
-                        .map((e) => `${e.exercise?.name} ×${e.setCount}`)
-                        .join("  ·  ")
-                    : "No exercises"}
-                </Text>
-              </View>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Routine options for ${item.name}`}
-              onPress={() => menu(item)}
-              hitSlop={12}
-              style={styles.options}
-            >
-              <Ionicons
-                name="ellipsis-horizontal"
-                size={22}
-                color={t.secondary}
-              />
-            </Pressable>
+        <Text style={{ color: t.secondary }}>
+          Follow your workout days whenever you can train. Your next workout
+          follows your completed days.
+        </Text>
+        <WeeklyPlan />
+        {!current && (
+          <Card>
+            <Text style={{ color: t.text, fontSize: 20, fontWeight: "800" }}>
+              Your week, in order
+            </Text>
+            <Text style={{ color: t.secondary, marginTop: 8 }}>
+              Ask Coach for a plan or choose saved workouts. No calendar dates
+              required.
+            </Text>
           </Card>
         )}
-      />
+        {upcoming && current && (
+          <Card>
+            <Text style={{ color: t.text, fontWeight: "800" }}>
+              Next week: {upcoming.name}
+            </Text>
+            <Text style={{ color: t.secondary }}>
+              Your current week stays unchanged.
+            </Text>
+          </Card>
+        )}
+        <PrimaryButton
+          testID="request-weekly-plan"
+          disabled={busy}
+          title={
+            busy
+              ? "Coach is preparing your plan…"
+              : "Ask Coach for a weekly plan"
+          }
+          onPress={generate}
+        />
+        <PrimaryButton
+          testID="build-weekly-plan"
+          kind="secondary"
+          title="Build from saved workouts"
+          onPress={() => router.push("/plan-builder")}
+        />
+        <PrimaryButton
+          kind="secondary"
+          title="Saved workouts"
+          onPress={() => router.push("/saved-workouts")}
+        />
+        <PrimaryButton
+          kind="secondary"
+          title="Recommendation history"
+          onPress={() => router.push("/coach/plan-history")}
+        />
+      </ScrollView>
     </Screen>
   );
 }
-const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 16,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  title: { fontSize: 32, fontWeight: "900" },
-  add: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  list: { paddingHorizontal: 20, paddingBottom: 110, flexGrow: 1 },
-  card: {
-    marginBottom: 12,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  openRoutine: { flex: 1, flexDirection: "row", alignItems: "center" },
-  options: { padding: 8, marginRight: -8 },
-  name: { fontSize: 18, fontWeight: "800", marginBottom: 6 },
-  detail: { lineHeight: 20 },
-});

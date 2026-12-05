@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 scripts/cleanup-builds.py --apply --keep "$PWD/ios/build-detox"
 # Build a self-contained local-only app; never embed developer cloud credentials.
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 export EXPO_NO_DOTENV=1

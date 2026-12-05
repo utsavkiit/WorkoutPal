@@ -1,3 +1,5 @@
+import { stableJson } from "../stableJson";
+import type { TrainingPlan } from '../plans/model';
 import { CoachingCheckInV1, CoachingProfileV1 } from './goals';
 import { WeeklyCoachingMetricsV1 } from './metrics';
 import { Routine, WorkoutSession } from '../types';
@@ -23,6 +25,7 @@ export interface CoachingContextV1 {
   generationKey: string;
   generatedAt: string;
   profile: CoachingProfileV1;
+  currentPlan?: TrainingPlan | null;
   currentRoutine: null | {
     id: string;
     name: string;
@@ -75,6 +78,8 @@ export function buildCoachingContext(input: {
   profile: CoachingProfileV1;
   metrics: WeeklyCoachingMetricsV1;
   workouts: WorkoutSession[];
+  currentPlan?: TrainingPlan | null;
+  includeCurrentWeek?: boolean;
   currentRoutine: Routine | null;
   checkIns?: CoachingCheckInV1[];
   memories?: CoachMemoryV1[];
@@ -83,11 +88,11 @@ export function buildCoachingContext(input: {
   generatedAt?: string;
 }): CoachingContextV1 {
   if (!input.profile.consent.coachingEnabled || !input.profile.consent.shareWorkoutHistory) throw new Error('Coaching context requires explicit workout-history consent.');
-  const eligible = eligibleEvidence(input.workouts, input.metrics);
+  const eligible = input.includeCurrentWeek ? input.workouts.filter(w => w.status === 'completed' && w.endedAt && w.endedAt <= (input.generatedAt ?? new Date().toISOString())).sort((a,b)=>b.endedAt!.localeCompare(a.endedAt!)) : eligibleEvidence(input.workouts, input.metrics);
   const included = eligible.slice(0, MAX_CONTEXT_WORKOUTS);
   const checkIns = input.profile.consent.includeCheckIns ? (input.checkIns ?? []).slice(0, 4) : [];
   const historyFingerprint = included.map((workout) => `${workout.id}:${workout.updatedAt}`).sort().join('|');
-  const supplementalFingerprint = JSON.stringify({ routineVersion: input.currentRoutine?.updatedAt ?? null, exerciseCatalogVersion: 1, checkIns: checkIns.map((item) => [item.id, item.updatedAt]), priorReviewDecision: input.priorReviewDecision ?? null });
+  const supplementalFingerprint = stableJson({ includeCurrentWeek: input.includeCurrentWeek ?? false, currentPlan: input.currentPlan ?? null, memories: input.memories ?? [], recentEpisodes: input.recentEpisodes ?? [], routineVersion: input.currentRoutine?.updatedAt ?? null, exerciseCatalogVersion: 1, checkIns: checkIns.map((item) => [item.id, item.updatedAt]), priorReviewDecision: input.priorReviewDecision ?? null });
   const generationKey = [
     `coach-v${COACHING_CONTEXT_VERSION}`,
     input.profile.id,
@@ -103,6 +108,7 @@ export function buildCoachingContext(input: {
     generationKey,
     generatedAt: input.generatedAt ?? new Date().toISOString(),
     profile: input.profile,
+    currentPlan: input.currentPlan ?? null,
     currentRoutine: input.currentRoutine ? {
       id: input.currentRoutine.id,
       name: input.currentRoutine.name,

@@ -112,6 +112,76 @@ describe('Local workout persistence', () => {
     await element(by.text('OK')).tap();
   });
 
+  it('adopts a weekly plan, resumes it after restart, and advances only after completion', async () => {
+    await element(by.id('tab-plan')).tap();
+    await visible(element(by.text('Recommendation history')));
+    await element(by.text('Recommendation history')).tap();
+    await element(by.text('View recommendation')).tap();
+    await waitFor(element(by.id('accept-weekly-plan'))).toBeVisible().whileElement(by.id('plan-recommendation-scroll')).scroll(300, 'down');
+    await element(by.id('accept-weekly-plan')).tap();
+    await visible(element(by.text('Open Plan')));
+    await element(by.text('Open Plan')).tap();
+    await visible(element(by.text('0 of 3 workouts completed this week')));
+    await element(by.id('start-plan-day-1')).tap();
+    await visible(element(by.label('Set 1 weight')));
+    await device.terminateApp();
+    await launch();
+    await element(by.id('resume-workout')).tap();
+    await element(by.id('finish-workout')).tap();
+    await visible(element(by.text('Complete at least one set before finishing.')));
+    await element(by.text('OK')).tap();
+    await element(by.label('Set 1 weight')).replaceText('100');
+    await element(by.label('Set 1 reps')).replaceText('5');
+    await element(by.label('Complete set')).tap();
+    await element(by.text('Skip')).tap();
+    await element(by.id('finish-workout')).tap();
+    await element(by.id('tab-plan')).tap();
+    await visible(element(by.text('1 of 3 workouts completed this week')));
+    await device.terminateApp();
+    await launch();
+    await visible(element(by.text('1 of 3 workouts completed this week')));
+    await expect(element(by.id('start-plan-day-2'))).toBeVisible();
+    await expect(element(by.id('resume-workout'))).not.toExist();
+    await element(by.id('tab-history')).tap();
+    await openHistory('Strength 1');
+    await element(by.label('Delete workout')).tap();
+    await element(by.text('Delete')).tap();
+    await element(by.id('tab-plan')).tap();
+    await visible(element(by.text('0 of 3 workouts completed this week')));
+    await expect(element(by.id('start-plan-day-1'))).toBeVisible();
+  });
+
+  it('builds a manual weekly plan and keeps a replacement scheduled for next week', async () => {
+    await element(by.id('tab-coach')).tap();
+    await element(by.id('coach-reviews-tab')).tap();
+    await element(by.label('Review routine recommendation: Coach Full Body')).tap();
+    await element(by.text('Accept and add routine')).tap();
+    await waitFor(element(by.text('View saved workouts'))).toBeVisible().whileElement(by.id('routine-proposal-scroll')).scroll(250, 'down');
+    await element(by.text('View saved workouts')).tap();
+    await visible(element(by.text('Saved workouts')));
+    await element(by.text('Back to Plan')).tap();
+    await element(by.id('build-weekly-plan')).tap();
+    await element(by.id('plan-name')).replaceText('My strength week');
+    await element(by.id('plan-name')).tapReturnKey();
+    await element(by.id('add-plan-workout-0')).tap();
+    await element(by.id('add-plan-workout-0')).tap();
+    await waitFor(element(by.id('save-weekly-plan'))).toBeVisible().whileElement(by.id('plan-builder-scroll')).scroll(250, 'down');
+    await element(by.id('save-weekly-plan')).tap();
+    await visible(element(by.text('0 of 2 workouts completed this week')));
+    await waitFor(element(by.id('build-weekly-plan'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(300, 'down');
+    await element(by.id('build-weekly-plan')).tap();
+    await element(by.id('plan-name')).replaceText('Next strength week');
+    await element(by.id('plan-name')).tapReturnKey();
+    await element(by.id('add-plan-workout-0')).tap();
+    await element(by.id('save-weekly-plan')).tap();
+    await visible(element(by.text('My strength week')));
+    await waitFor(element(by.text('Next week: Next strength week'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(300, 'down');
+    await device.terminateApp();
+    await launch();
+    await visible(element(by.text('My strength week')));
+    await expect(element(by.text('0 of 2 workouts completed this week'))).toBeVisible();
+  });
+
   it('chats with Coach, saves a memory, and deletes it offline-first', async () => {
     await element(by.id('tab-coach')).tap();
     await visible(element(by.id('coach-chat-input')));

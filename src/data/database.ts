@@ -1,3 +1,6 @@
+import { planSchema, readPlans, insertPlan, readRuns, insertRun, readDecisions, insertDecision, assignSession } from './planStore';
+import { TrainingPlan, PlanAssignment, selectPlan, weekStart, nextWeek, planProgress, dayFromRoutine } from '../plans/model';
+import { PlanRun, proposalIsStale } from '../plans/coaching';
 import * as SQLite from 'expo-sqlite';
 import { SEEDED_EXERCISES } from './exercises';
 import { Exercise, ExerciseType, Routine, RoutineExercise, UserPreferences, WeightUnit, WorkoutExercise, WorkoutSession, WorkoutSet } from '../types';
@@ -176,18 +179,18 @@ CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(se
 
 async function initializeDatabaseOnce() {
   const db = await database();
-  await db.execAsync(schema);
+  await db.execAsync(schema + planSchema);
   const pref = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM preferences');
   if (!pref?.count) await db.runAsync('INSERT INTO preferences VALUES (?, ?, ?, ?)', 'local', 'lb', 90, now());
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     for (const exercise of SEEDED_EXERCISES) {
       await db.runAsync(
         'INSERT OR IGNORE INTO exercises VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         exercise.id, null, exercise.name, exercise.muscleGroup, exercise.equipment, exercise.type, 0, 0, exercise.updatedAt,
       );
     }
-  });
-  if (process.env.EXPO_PUBLIC_E2E_FIXTURES === '1') await seedE2ECoachRoutineProposal(db);
+  }));
+  if (process.env.EXPO_PUBLIC_E2E_FIXTURES === '1') { await seedE2ECoachRoutineProposal(db); await seedE2EWeeklyPlan(db); }
 }
 
 async function seedE2ECoachRoutineProposal(db: SQLite.SQLiteDatabase) {
@@ -229,11 +232,11 @@ async function seedE2ECoachRoutineProposal(db: SQLite.SQLiteDatabase) {
   const reviewValidation = validateStoredCoachReview(review);
   const proposalValidation = validateStoredCoachRoutineProposal(proposal);
   if (!profileValidation.ok || !reviewValidation.ok || !proposalValidation.ok) throw new Error('Invalid WorkoutPal E2E coaching fixture.');
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('INSERT OR IGNORE INTO coaching_profiles (revision_id,profile_id,revision,owner_id,payload,effective_at,updated_at) VALUES (?,?,1,NULL,?,?,?)', `${profileId}:1`, profileId, JSON.stringify(profileValidation.value), timestamp, timestamp);
     await db.runAsync('INSERT OR IGNORE INTO coach_reviews (id,owner_id,generation_key,payload,profile_id,profile_revision,context_version,period_start,period_end,latest_workout_id,published_at,archived_at) VALUES (?,NULL,?,?,?,1,1,?,?,NULL,?,NULL)', reviewId, generationKey, JSON.stringify(reviewValidation.value), profileId, '2026-11-17', '2026-11-23', timestamp);
     await db.runAsync("INSERT OR IGNORE INTO coach_routine_proposals (id,owner_id,review_id,generation_key,payload,status,applied_routine_id,decided_at,published_at) VALUES (?,NULL,?,?,?,'pending',NULL,NULL,?)", proposalId, reviewId, generationKey, JSON.stringify(proposalValidation.value), timestamp);
-  });
+  }));
 }
 
 export function initializeDatabase() {
@@ -275,13 +278,13 @@ export async function getRoutine(id: string) { return (await listRoutines()).fin
 
 export async function saveRoutine(input: { id?: string; name: string; exercises: { exerciseId: string; setCount: number }[] }) {
   const db = await database(); const id = input.id ?? makeId(); const timestamp = now();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     const existing = await db.getFirstAsync('SELECT id FROM routines WHERE id = ?', id);
     if (existing) await db.runAsync('UPDATE routines SET name=?, updated_at=?, archived=0 WHERE id=?', input.name.trim(), timestamp, id);
     else await db.runAsync('INSERT INTO routines VALUES (?,NULL,?,?,?,0)', id, input.name.trim(), timestamp, timestamp);
     await db.runAsync('DELETE FROM routine_exercises WHERE routine_id=?', id);
     for (const [index, item] of input.exercises.entries()) await db.runAsync('INSERT INTO routine_exercises VALUES (?,?,?,?,?,?)', makeId(), id, item.exerciseId, index, item.setCount, timestamp);
-  });
+  }));
   await enqueueRoutine(id);
   return id;
 }
@@ -315,14 +318,14 @@ export async function createWorkout(routineId: string | null) {
   if (active) return active.id;
   const routine = routineId ? await getRoutine(routineId) : null;
   const id = makeId(); const timestamp = now(); const prefs = await getPreferences();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('INSERT INTO workout_sessions VALUES (?,NULL,?,?,?, ?,NULL,?,NULL)', id, routineId, routine?.name ?? 'Quick Workout', 'active', timestamp, timestamp);
     for (const [exerciseIndex, item] of (routine?.exercises ?? []).entries()) {
       const workoutExerciseId = makeId(); const exercise = item.exercise!;
       await db.runAsync('INSERT INTO workout_exercises VALUES (?,?,?,?,?,?,?)', workoutExerciseId, id, exercise.id, exercise.name, exercise.type, exerciseIndex, timestamp);
       for (let setIndex = 0; setIndex < item.setCount; setIndex++) await db.runAsync('INSERT INTO workout_sets (id, workout_exercise_id, set_number, weight, reps, unit, completed_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', makeId(), workoutExerciseId, setIndex + 1, null, null, prefs.unit, null, timestamp);
     }
-  });
+  }));
   return id;
 }
 
@@ -343,7 +346,8 @@ async function hydrateSession(row: SessionRow): Promise<WorkoutSession> {
     }
     hydrated.push({ id: e.id, sessionId: e.session_id, exerciseId: e.exercise_id, exerciseName: e.exercise_name, exerciseType: e.exercise_type, sortOrder: e.sort_order, sets: workoutSets });
   }
-  return { id: row.id, ownerId: row.owner_id, routineId: row.routine_id, name: row.name, status: row.status, startedAt: row.started_at, endedAt: row.ended_at, updatedAt: row.updated_at, exercises: hydrated };
+  const assignment = await db.getFirstAsync<{payload:string}>('SELECT payload FROM workout_plan_links WHERE session_id=?', row.id);
+  return { planAssignment: assignment ? JSON.parse(assignment.payload) : null, id: row.id, ownerId: row.owner_id, routineId: row.routine_id, name: row.name, status: row.status, startedAt: row.started_at, endedAt: row.ended_at, updatedAt: row.updated_at, exercises: hydrated };
 }
 
 export async function getActiveWorkout() {
@@ -357,18 +361,18 @@ export async function addExerciseToWorkout(sessionId: string, exerciseId: string
   const db = await database(); const exerciseRow = await db.getFirstAsync<ExerciseRow>('SELECT * FROM exercises WHERE id=?', exerciseId); if (!exerciseRow) return;
   const order = await db.getFirstAsync<{ value: number }>('SELECT COALESCE(MAX(sort_order),-1)+1 AS value FROM workout_exercises WHERE session_id=?', sessionId);
   const prefs = await getPreferences(); const id = makeId(); const timestamp = now(); const exercise = exerciseFromRow(exerciseRow);
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('INSERT INTO workout_exercises VALUES (?,?,?,?,?,?,?)', id, sessionId, exercise.id, exercise.name, exercise.type, order?.value ?? 0, timestamp);
     for (let i=1; i<=3; i++) await db.runAsync('INSERT INTO workout_sets (id, workout_exercise_id, set_number, weight, reps, unit, completed_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', makeId(), id, i, null, null, prefs.unit, null, timestamp);
     await db.runAsync('UPDATE workout_sessions SET updated_at=? WHERE id=?', timestamp, sessionId);
-  });
+  }));
 }
 
 export async function removeWorkoutExercise(id: string) { const db = await database(); await db.runAsync('DELETE FROM workout_exercises WHERE id=?', id); }
 export async function moveWorkoutExercise(id: string, direction: -1 | 1) {
   const db = await database(); const item = await db.getFirstAsync<WorkoutExerciseRow>('SELECT * FROM workout_exercises WHERE id=?', id); if (!item) return;
   const swap = await db.getFirstAsync<WorkoutExerciseRow>('SELECT * FROM workout_exercises WHERE session_id=? AND sort_order=?', item.session_id, item.sort_order + direction); if (!swap) return;
-  await db.withTransactionAsync(async () => { await db.runAsync('UPDATE workout_exercises SET sort_order=-1 WHERE id=?', id); await db.runAsync('UPDATE workout_exercises SET sort_order=? WHERE id=?', item.sort_order, swap.id); await db.runAsync('UPDATE workout_exercises SET sort_order=? WHERE id=?', swap.sort_order, id); });
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await db.runAsync('UPDATE workout_exercises SET sort_order=-1 WHERE id=?', id); await db.runAsync('UPDATE workout_exercises SET sort_order=? WHERE id=?', item.sort_order, swap.id); await db.runAsync('UPDATE workout_exercises SET sort_order=? WHERE id=?', swap.sort_order, id); }));
 }
 
 export async function addSet(workoutExerciseId: string) {
@@ -412,8 +416,7 @@ export async function finishWorkout(id: string) {
   const db = await database(); const count = await db.getFirstAsync<{ count: number }>(`SELECT COUNT(*) AS count FROM workout_sets ws JOIN workout_exercises we ON we.id=ws.workout_exercise_id WHERE we.session_id=? AND ws.completed_at IS NOT NULL`, id);
   if (!count?.count) throw new Error('Complete at least one set before finishing.');
   const timestamp = now();
-  await db.withTransactionAsync(async () => { await db.runAsync(`DELETE FROM workout_sets WHERE completed_at IS NULL AND workout_exercise_id IN (SELECT id FROM workout_exercises WHERE session_id=?)`, id); await db.runAsync("UPDATE workout_sessions SET status='completed',ended_at=?,updated_at=? WHERE id=?", timestamp, timestamp, id); });
-  await enqueueWorkout(id);
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await db.runAsync(`DELETE FROM workout_sets WHERE completed_at IS NULL AND workout_exercise_id IN (SELECT id FROM workout_exercises WHERE session_id=?)`, id); await db.runAsync("UPDATE workout_sessions SET status='completed',ended_at=?,updated_at=? WHERE id=?", timestamp, timestamp, id); await enqueueWorkout(id); }));
 }
 export async function discardWorkout(id: string) { const db = await database(); await db.runAsync("DELETE FROM workout_sessions WHERE id=? AND status='active'", id); }
 
@@ -434,10 +437,10 @@ export async function saveHistoryEdits(id: string, input: { name: string; starte
     if (!canCompleteSet(type, set.weight, set.reps)) throw new Error(type === 'weighted' ? 'Enter weight and reps for every set.' : 'Enter reps for every set.');
   }
   const timestamp = now();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('UPDATE workout_sessions SET name=?, started_at=?, ended_at=?, updated_at=? WHERE id=?', trimmedName, input.startedAt, input.endedAt, timestamp, id);
     for (const set of input.sets) await db.runAsync('UPDATE workout_sets SET weight=?, reps=?, updated_at=? WHERE id=?', set.weight, set.reps, timestamp, set.id);
-  });
+  }));
   await enqueueWorkout(id);
 }
 
@@ -460,10 +463,10 @@ export async function deleteHistoryExercise(workoutExerciseId: string) {
   const count = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM workout_exercises WHERE session_id=?', row.session_id);
   if ((count?.count ?? 0) <= 1) throw new Error('Delete the whole workout instead of its only exercise.');
   const timestamp = now();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM workout_exercises WHERE id=?', workoutExerciseId);
     await db.runAsync('UPDATE workout_sessions SET updated_at=? WHERE id=?', timestamp, row.session_id);
-  });
+  }));
   await enqueue('workout_exercise', workoutExerciseId, 'delete', { id: workoutExerciseId, session_id: row.session_id, updated_at: timestamp });
   await enqueueWorkout(row.session_id);
 }
@@ -479,10 +482,10 @@ export async function deleteHistorySet(setId: string) {
   const count = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM workout_sets WHERE workout_exercise_id=? AND completed_at IS NOT NULL', set.workout_exercise_id);
   if ((count?.count ?? 0) <= 1) throw new Error('Delete the whole exercise instead of its only set.');
   const timestamp = now();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM workout_sets WHERE id=?', setId);
     await db.runAsync('UPDATE workout_sessions SET updated_at=? WHERE id=?', timestamp, exercise.session_id);
-  });
+  }));
   await enqueue('workout_set', setId, 'delete', { id: setId, updated_at: timestamp });
   await enqueueWorkout(exercise.session_id);
 }
@@ -500,7 +503,8 @@ export async function completeOutbox(id: string) { const db = await database(); 
 export async function failOutbox(id: string, error: string) { const db = await database(); await db.runAsync('UPDATE outbox SET attempts=attempts+1,last_error=? WHERE id=?', error, id); }
 export async function attachLocalOwner(ownerId: string) {
   const db = await database();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    for (const table of ['training_plans','coach_plan_runs','coach_plan_decisions']) await db.runAsync(`UPDATE ${table} SET owner_id=? WHERE owner_id IS NULL`, ownerId);
     await db.runAsync('UPDATE exercises SET owner_id=? WHERE is_custom=1 AND owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE routines SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE workout_sessions SET owner_id=? WHERE owner_id IS NULL', ownerId);
@@ -517,7 +521,7 @@ export async function attachLocalOwner(ownerId: string) {
     await db.runAsync('UPDATE coach_session_summaries SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE coach_chat_sessions SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE coach_chat_messages SET owner_id=? WHERE owner_id IS NULL', ownerId);
-  });
+  }));
 }
 
 type CoachingProfileRow = { payload: string };
@@ -557,13 +561,13 @@ export async function saveCoachingProfileRevision(profile: CoachingProfileV1): P
   if (latest && latest.profile_id !== profile.id) throw new Error('Profile identity cannot change when creating a revision.');
   if ((latest?.revision ?? 0) + 1 !== profile.revision) throw new Error(`Profile revision must be ${(latest?.revision ?? 0) + 1}.`);
   const revisionId = `${profile.id}:${profile.revision}`;
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync(
       'INSERT INTO coaching_profiles (revision_id,profile_id,revision,owner_id,payload,effective_at,updated_at) VALUES (?,?,?,NULL,?,?,?)',
       revisionId, profile.id, profile.revision, JSON.stringify(validation.value), profile.effectiveAt, profile.updatedAt,
     );
     await enqueueWithDatabase(db, 'coaching_profile', revisionId, 'upsert', validation.value);
-  });
+  }));
 }
 
 export async function listCoachingCheckIns(profileId?: string): Promise<CoachingCheckInV1[]> {
@@ -580,13 +584,13 @@ export async function saveCoachingCheckIn(checkIn: CoachingCheckInV1): Promise<v
   const db = await database();
   const profile = await db.getFirstAsync('SELECT revision_id FROM coaching_profiles WHERE profile_id=? AND revision=?', checkIn.profileId, checkIn.profileRevision);
   if (!profile) throw new Error('The referenced coaching profile revision does not exist.');
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync(
       'INSERT INTO coaching_check_ins (id,owner_id,profile_id,profile_revision,payload,created_at,updated_at) VALUES (?,NULL,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at WHERE excluded.updated_at > coaching_check_ins.updated_at',
       checkIn.id, checkIn.profileId, checkIn.profileRevision, JSON.stringify(validation.value), checkIn.createdAt, checkIn.updatedAt,
     );
     await enqueueWithDatabase(db, 'coaching_check_in', checkIn.id, 'upsert', validation.value);
-  });
+  }));
 }
 
 export async function getWeeklyCoachingMetrics(at = new Date()): Promise<WeeklyCoachingMetricsV1 | null> {
@@ -595,14 +599,14 @@ export async function getWeeklyCoachingMetrics(at = new Date()): Promise<WeeklyC
   return calculateWeeklyCoachingMetrics(await listHistory(), profile, at);
 }
 
-export async function getCoachingContext(at = new Date()): Promise<CoachingContextV1 | null> {
+export async function getCoachingContext(at = new Date(), includeCurrentWeek = false): Promise<CoachingContextV1 | null> {
   const profile = await getCurrentCoachingProfile();
   if (!profile || !profile.consent.coachingEnabled || !profile.consent.shareWorkoutHistory) return null;
   const workouts = await listHistory();
   const metrics = calculateWeeklyCoachingMetrics(workouts, profile, at);
   const [routines, checkIns, feedback, memories, recentEpisodes] = await Promise.all([listRoutines(), listCoachingCheckIns(profile.id), listCoachReviewFeedback(), listCoachMemories(), listCoachSessionSummaries()]);
   const latestFeedback=feedback[0]??null;
-  return buildCoachingContext({ profile, metrics, workouts, currentRoutine: routines[0] ?? null, checkIns, memories, recentEpisodes, priorReviewDecision:latestFeedback?{feedbackId:latestFeedback.id,reviewId:latestFeedback.reviewId,usefulness:latestFeedback.usefulness,tone:latestFeedback.tone,note:latestFeedback.changedConstraints,updatedAt:latestFeedback.updatedAt}:null });
+  return buildCoachingContext({ profile, metrics, workouts, includeCurrentWeek, generatedAt: at.toISOString(), currentRoutine: routines[0] ?? null, currentPlan: selectPlan(await readPlans(await database()), at), checkIns, memories, recentEpisodes, priorReviewDecision:latestFeedback?{feedbackId:latestFeedback.id,reviewId:latestFeedback.reviewId,usefulness:latestFeedback.usefulness,tone:latestFeedback.tone,note:latestFeedback.changedConstraints,updatedAt:latestFeedback.updatedAt}:null });
 }
 
 export interface CoachReviewListItem { record: StoredCoachReviewV1; archivedAt: string | null }
@@ -633,19 +637,19 @@ export async function saveCoachReview(record: StoredCoachReviewV1): Promise<stri
   if (duplicate) return duplicate.id;
   const profile = await db.getFirstAsync('SELECT revision_id FROM coaching_profiles WHERE profile_id=? AND revision=?', record.profileId, record.profileRevision);
   if (!profile) throw new Error('The review profile revision does not exist locally.');
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('INSERT INTO coach_reviews (id,owner_id,generation_key,payload,profile_id,profile_revision,context_version,period_start,period_end,latest_workout_id,published_at,archived_at) VALUES (?,NULL,?,?,?,?,?,?,?,?,?,NULL)', record.id, record.generationKey, JSON.stringify(validation.value), record.profileId, record.profileRevision, record.contextVersion, record.review.periodStart, record.review.periodEnd, record.review.latestWorkoutId, record.publishedAt);
     await enqueueWithDatabase(db, 'coach_review', record.id, 'insert', validation.value);
-  });
+  }));
   return record.id;
 }
 
 export async function archiveCoachReview(id: string): Promise<void> {
   const db = await database(); const timestamp = now();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('UPDATE coach_reviews SET archived_at=? WHERE id=?', timestamp, id);
     await enqueueWithDatabase(db, 'coach_review_archive', id, 'update', { id, archived_at: timestamp });
-  });
+  }));
 }
 
 function parseGenerationRequest(row: { context: string; id: string; generation_key: string; status: CoachingGenerationRequestV1['status']; attempts: number; requested_at: string; updated_at: string; next_attempt_at: string | null; last_error: string | null; review_id: string | null }): CoachingGenerationRequestV1 {
@@ -669,10 +673,10 @@ export async function requestCoachReview(at = new Date()): Promise<CoachingGener
   if (existing) return parseGenerationRequest(existing);
   const timestamp = now();
   const request: CoachingGenerationRequestV1 = { requestVersion: 1, id: makeId(), generationKey: context.generationKey, context, status: 'pending', attempts: 0, requestedAt: timestamp, updatedAt: timestamp, nextAttemptAt: null, lastError: null, reviewId: null };
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('INSERT INTO coaching_generation_requests (id,owner_id,generation_key,context,status,attempts,next_attempt_at,last_error,review_id,requested_at,updated_at) VALUES (?,NULL,?,?,?,0,NULL,NULL,NULL,?,?)', request.id, request.generationKey, JSON.stringify(context), request.status, request.requestedAt, request.updatedAt);
     await enqueueWithDatabase(db, 'coaching_request', request.id, 'insert', request);
-  });
+  }));
   return request;
 }
 
@@ -694,8 +698,10 @@ export async function markCoachReviewNotificationDelivered(reviewId: string): Pr
 
 export async function deleteCoachingData(): Promise<void> {
   const db = await database();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync("DELETE FROM outbox WHERE entity LIKE 'coach%' OR entity LIKE 'coaching_%'");
+    await db.runAsync('DELETE FROM coach_plan_decisions');
+    await db.runAsync('DELETE FROM coach_plan_runs');
     await db.runAsync('DELETE FROM coach_review_notifications');
     await db.runAsync('DELETE FROM coach_chat_messages');
     await db.runAsync('DELETE FROM coach_chat_sessions');
@@ -711,7 +717,7 @@ export async function deleteCoachingData(): Promise<void> {
     await db.runAsync('DELETE FROM coaching_check_ins');
     await db.runAsync('DELETE FROM coaching_profiles');
     await enqueueWithDatabase(db, 'coach_data_delete', 'current-user', 'delete', { requested_at: now() });
-  });
+  }));
 }
 
 function chatMessageFromRow(row: any): ChatMessageV1 {
@@ -759,12 +765,12 @@ export async function listCoachChatMessages(limit = 50, before?: string): Promis
 
 export async function savePendingCoachTurn(turn: PendingChatTurn): Promise<void> {
   const db = await database(); const message = turn.userMessage;
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync('INSERT OR IGNORE INTO coach_chat_sessions (id,owner_id,started_at,updated_at) VALUES (?,NULL,?,?)', message.sessionId, message.createdAt, message.createdAt);
     await db.runAsync('INSERT INTO coach_chat_messages (id,owner_id,session_id,role,origin,trigger,text,trace_id,memory_op_ids,reply_id,send_status,created_at,updated_at) VALUES (?,NULL,?,?,?,?,?,NULL,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET reply_id=excluded.reply_id,send_status=excluded.send_status,updated_at=excluded.updated_at', message.id, message.sessionId, message.role, message.origin, message.trigger, message.text, JSON.stringify(message.memoryOpIds), turn.replyId, message.sendStatus, message.createdAt, message.createdAt);
     await enqueueWithDatabase(db, 'coach_chat_session', message.sessionId, 'upsert', { id: message.sessionId, startedAt: message.createdAt, updatedAt: message.createdAt });
     await enqueueWithDatabase(db, 'coach_chat_message', message.id, 'upsert', { ...message, replyId: turn.replyId });
-  });
+  }));
 }
 
 async function persistMemorySnapshot(db: Pick<SQLite.SQLiteDatabase, 'runAsync'>, memories: CoachMemoryV1[]) {
@@ -776,7 +782,7 @@ async function persistMemorySnapshot(db: Pick<SQLite.SQLiteDatabase, 'runAsync'>
 
 export async function applyCoachChatResponse(input: { userMessageId: string; replyId: string; sessionId: string; response: ChatResponseV1; at?: string }): Promise<void> {
   const db = await database(); const timestamp = input.at ?? now();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     const memoryRows = await db.getAllAsync<{ payload: string }>('SELECT payload FROM coach_memories');
     const existing = memoryRows.map((row) => JSON.parse(row.payload) as CoachMemoryV1);
     const next = applyMemoryOps(existing, input.response.memoryOps, timestamp, makeId).map((memory) => memory.updatedAt === timestamp ? { ...memory, sourceTraceId: memory.sourceTraceId ?? input.response.traceId } : memory);
@@ -801,23 +807,23 @@ export async function applyCoachChatResponse(input: { userMessageId: string; rep
     };
     await db.runAsync('INSERT OR IGNORE INTO coach_memory_episodes (id,owner_id,session_id,payload,salience,created_at,consolidated_at,archived_at) VALUES (?,NULL,?,?,?,?,NULL,NULL)', episode.id, episode.sessionId, JSON.stringify(episode), episode.salience, episode.createdAt);
     await enqueueWithDatabase(db, 'coach_memory_episode', episode.id, 'upsert', episode);
-  });
+  }));
 }
 
 export async function markCoachMessageFailed(id: string): Promise<void> { const db = await database(); await db.runAsync("UPDATE coach_chat_messages SET send_status='failed',updated_at=? WHERE id=?", now(), id); }
 
 export async function saveCoachMemory(memory: CoachMemoryV1): Promise<void> {
-  const db = await database(); await db.withTransactionAsync(async () => { await persistMemorySnapshot(db, [memory]); });
+  const db = await database(); await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await persistMemorySnapshot(db, [memory]); }));
 }
 
 export async function deleteCoachMemory(id: string): Promise<void> {
-  const db = await database(); const timestamp = now(); await db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM coach_memories WHERE id=?', id); await enqueueWithDatabase(db, 'coach_memory', id, 'delete', { id, updatedAt: timestamp }); });
+  const db = await database(); const timestamp = now(); await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM coach_memories WHERE id=?', id); await enqueueWithDatabase(db, 'coach_memory', id, 'delete', { id, updatedAt: timestamp }); }));
 }
 
 export async function applyCoachConsolidation(input: { sessionId: string; memoryOps: MemoryOp[]; summary: CoachSessionSummaryV1; threadOps: ThreadOp[]; at?: string }): Promise<void> {
   const validation = validateSessionSummary(input.summary); if (!validation.ok) throw new Error(validation.errors.join(' '));
   const db = await database(); const timestamp = input.at ?? now();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     const memoryRows = await db.getAllAsync<{ payload: string }>('SELECT payload FROM coach_memories');
     const existingMemories = memoryRows.map((row) => JSON.parse(row.payload) as CoachMemoryV1);
     const directOps = input.memoryOps.filter((op) => op.type !== 'save');
@@ -851,24 +857,24 @@ export async function applyCoachConsolidation(input: { sessionId: string; memory
     }
     await db.runAsync('UPDATE coach_chat_sessions SET consolidated_at=?,ended_at=COALESCE(ended_at,?),consolidation_error=NULL,updated_at=? WHERE id=? AND consolidated_at IS NULL', timestamp, validation.value.endedAt, timestamp, input.sessionId);
     await enqueueWithDatabase(db, 'coach_chat_session', input.sessionId, 'upsert', { id: input.sessionId, endedAt: validation.value.endedAt, consolidatedAt: timestamp, updatedAt: timestamp });
-  });
+  }));
 }
 
 export async function clearCoachChatHistory(sessionId?: string): Promise<void> {
   const db = await database(); const timestamp = now();
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     if (sessionId) { await db.runAsync('DELETE FROM coach_chat_sessions WHERE id=?', sessionId); await enqueueWithDatabase(db, 'coach_chat_session', sessionId, 'delete', { id: sessionId, updatedAt: timestamp }); }
     else { await db.runAsync('DELETE FROM coach_chat_messages'); await db.runAsync('DELETE FROM coach_chat_sessions'); await enqueueWithDatabase(db, 'coach_chat_history', 'all', 'delete', { updatedAt: timestamp }); }
-  });
+  }));
 }
 
 export async function deleteCoachSessionSummary(id: string): Promise<void> {
-  const db = await database(); const timestamp = now(); await db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM coach_session_summaries WHERE id=?', id); await enqueueWithDatabase(db, 'coach_session_summary', id, 'delete', { id, updatedAt: timestamp }); });
+  const db = await database(); const timestamp = now(); await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM coach_session_summaries WHERE id=?', id); await enqueueWithDatabase(db, 'coach_session_summary', id, 'delete', { id, updatedAt: timestamp }); }));
 }
 
 export async function resolveCoachThread(summaryId: string, threadId: string): Promise<void> {
   const summaries = await listCoachSessionSummaries(); const timestamp = now(); const next = applyThreadOps(summaries, [{ type: 'resolve_thread', summaryId, threadId }], timestamp).find((summary) => summary.id === summaryId); if (!next) return;
-  const db = await database(); await db.withTransactionAsync(async () => { await db.runAsync('UPDATE coach_session_summaries SET payload=?,updated_at=? WHERE id=?', JSON.stringify(next), timestamp, summaryId); await enqueueWithDatabase(db, 'coach_session_summary', summaryId, 'upsert', next); });
+  const db = await database(); await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await db.runAsync('UPDATE coach_session_summaries SET payload=?,updated_at=? WHERE id=?', JSON.stringify(next), timestamp, summaryId); await enqueueWithDatabase(db, 'coach_session_summary', summaryId, 'upsert', next); }));
 }
 
 export async function listUnconsolidatedCoachSessions(): Promise<{ id: string; attempts: number; messages: ChatMessageV1[]; lastMessageAt: string | null }[]> {
@@ -884,15 +890,15 @@ export async function retryCoachingGenerationRequest(id: string): Promise<void> 
   if (!row) throw new Error('Generation request not found.');
   const request = parseGenerationRequest(row);
   if (request.status === 'ready') return;
-  await db.withTransactionAsync(async () => {
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     await db.runAsync("UPDATE coaching_generation_requests SET status='pending',next_attempt_at=NULL,last_error=NULL,updated_at=? WHERE id=?", timestamp, id);
     await enqueueWithDatabase(db, 'coaching_request_retry', id, 'update', { id, updated_at: timestamp });
-  });
+  }));
 }
 
 function parseCoachFeedback(row:{payload:string}):CoachReviewFeedbackV1{const validation=validateCoachReviewFeedback(JSON.parse(row.payload));if(!validation.ok)throw new Error(`Stored coach feedback is invalid: ${validation.errors.join(' ')}`);return validation.value}
 export async function listCoachReviewFeedback():Promise<CoachReviewFeedbackV1[]>{const db=await database();const rows=await db.getAllAsync<{payload:string}>('SELECT payload FROM coach_review_feedback ORDER BY updated_at DESC');return rows.map(parseCoachFeedback)}
-export async function saveCoachReviewFeedback(feedback:CoachReviewFeedbackV1):Promise<void>{const validation=validateCoachReviewFeedback(feedback);if(!validation.ok)throw new Error(validation.errors.join(' '));const db=await database();const review=await db.getFirstAsync('SELECT id FROM coach_reviews WHERE id=?',feedback.reviewId);if(!review)throw new Error('The reviewed coaching record does not exist locally.');await db.withTransactionAsync(async()=>{await db.runAsync('INSERT INTO coach_review_feedback (id,owner_id,review_id,profile_id,profile_revision,payload,created_at,updated_at) VALUES (?,NULL,?,?,?,?,?,?) ON CONFLICT(review_id) DO UPDATE SET id=excluded.id,profile_id=excluded.profile_id,profile_revision=excluded.profile_revision,payload=excluded.payload,updated_at=excluded.updated_at WHERE excluded.updated_at >= coach_review_feedback.updated_at',feedback.id,feedback.reviewId,feedback.profileId,feedback.profileRevision,JSON.stringify(validation.value),feedback.createdAt,feedback.updatedAt);await enqueueWithDatabase(db,'coach_review_feedback',feedback.reviewId,'upsert',validation.value)})}
+export async function saveCoachReviewFeedback(feedback:CoachReviewFeedbackV1):Promise<void>{const validation=validateCoachReviewFeedback(feedback);if(!validation.ok)throw new Error(validation.errors.join(' '));const db=await database();const review=await db.getFirstAsync('SELECT id FROM coach_reviews WHERE id=?',feedback.reviewId);if(!review)throw new Error('The reviewed coaching record does not exist locally.');await serializeProposalSyncTransaction(() => db.withTransactionAsync(async()=>{await db.runAsync('INSERT INTO coach_review_feedback (id,owner_id,review_id,profile_id,profile_revision,payload,created_at,updated_at) VALUES (?,NULL,?,?,?,?,?,?) ON CONFLICT(review_id) DO UPDATE SET id=excluded.id,profile_id=excluded.profile_id,profile_revision=excluded.profile_revision,payload=excluded.payload,updated_at=excluded.updated_at WHERE excluded.updated_at >= coach_review_feedback.updated_at',feedback.id,feedback.reviewId,feedback.profileId,feedback.profileRevision,JSON.stringify(validation.value),feedback.createdAt,feedback.updatedAt);await enqueueWithDatabase(db,'coach_review_feedback',feedback.reviewId,'upsert',validation.value)}))}
 
 type CoachProposalRow = { id: string; owner_id: string | null; payload: string; status: CoachRoutineProposalStatus; applied_routine_id: string | null; decided_at: string | null };
 function parseCoachProposal(row: CoachProposalRow): CoachRoutineProposalItem {
@@ -959,11 +965,32 @@ export async function dismissCoachRoutineProposal(id: string): Promise<void> {
   }));
 }
 
-export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[]; workouts: any[]; preference: any | null; coachingProfiles: any[]; coachingCheckIns: any[]; coachReviews: any[]; coachingRequests: any[]; coachFeedback: any[]; coachProposals: any[]; coachMemories: any[]; coachSummaries: any[]; coachSessions: any[]; coachMessages: any[]; coachMemoryEpisodes: any[]; coachMemoryCandidates: any[]; coachFactEvidence: any[] }) {
+/** Apply server deletion tombstones before reading the outbox to prevent resurrection. */
+export async function mergeWorkoutDeletions(ids: string[]) {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    await removeDeletedWorkouts(db, ids);
+  }));
+}
+
+async function removeDeletedWorkouts(db: SQLite.SQLiteDatabase, ids: Iterable<string>) {
+  for (const id of ids) {
+    await db.runAsync(`DELETE FROM outbox WHERE
+      (entity='workout' AND entity_id=?) OR
+      (entity='workout_exercise' AND entity_id IN (SELECT id FROM workout_exercises WHERE session_id=?)) OR
+      (entity='workout_set' AND entity_id IN (SELECT s.id FROM workout_sets s JOIN workout_exercises e ON e.id=s.workout_exercise_id WHERE e.session_id=?))`, id, id, id);
+    await db.runAsync("DELETE FROM workout_sessions WHERE id=? AND status='completed'", id);
+  }
+}
+
+export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[]; workouts: any[]; preference: any | null; coachingProfiles: any[]; coachingCheckIns: any[]; coachReviews: any[]; coachingRequests: any[]; coachFeedback: any[]; coachProposals: any[]; coachMemories: any[]; coachSummaries: any[]; coachSessions: any[]; coachMessages: any[]; coachMemoryEpisodes: any[]; coachMemoryCandidates: any[]; coachFactEvidence: any[]; trainingPlans?: any[]; planRuns?: any[]; planDecisions?: any[]; workoutDeletions?: any[] }) {
   const db = await database();
   const remoteReviews = classifyRemoteCoachReviews(bundle.coachReviews);
   for (const [id, errors] of remoteReviews.rejected) console.warn(`[sync] quarantined invalid remote coach review ${id}:`, errors.join(' '));
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    for (const row of bundle.trainingPlans ?? []) await insertPlan(db, row.payload, row.owner_id);
+    for (const row of bundle.planRuns ?? []) await insertRun(db, row.payload, row.owner_id);
+    for (const row of bundle.planDecisions ?? []) await insertDecision(db, row.payload, row.owner_id);
     for (const e of bundle.exercises) await db.runAsync(`INSERT INTO exercises VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,name=excluded.name,muscle_group=excluded.muscle_group,equipment=excluded.equipment,type=excluded.type,archived=excluded.archived,updated_at=excluded.updated_at WHERE excluded.updated_at > exercises.updated_at`, e.id,e.owner_id,e.name,e.muscle_group,e.equipment,e.type,e.is_custom?1:0,e.archived?1:0,e.updated_at);
     for (const r of bundle.routines) {
       const local = await db.getFirstAsync<{updated_at:string}>('SELECT updated_at FROM routines WHERE id=?',r.id);
@@ -972,10 +999,14 @@ export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[
       await db.runAsync('DELETE FROM routine_exercises WHERE routine_id=?',r.id);
       for (const item of r.routine_exercises??[]) await db.runAsync('INSERT INTO routine_exercises VALUES (?,?,?,?,?,?)',item.id,r.id,item.exercise_id,item.sort_order,item.set_count,item.updated_at);
     }
+    const deletedIds = new Set((bundle.workoutDeletions ?? []).map(d => d.id));
+    await removeDeletedWorkouts(db, deletedIds);
     for (const w of bundle.workouts) {
+      if (deletedIds.has(w.id)) continue;
       const local = await db.getFirstAsync<{updated_at:string}>('SELECT updated_at FROM workout_sessions WHERE id=?',w.id);
       if (local && local.updated_at >= w.updated_at) continue;
       await db.runAsync(`INSERT INTO workout_sessions VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,routine_id=excluded.routine_id,name=excluded.name,status=excluded.status,started_at=excluded.started_at,ended_at=excluded.ended_at,updated_at=excluded.updated_at,synced_at=excluded.synced_at`,w.id,w.owner_id,w.routine_id,w.name,w.status,w.started_at,w.ended_at,w.updated_at,now());
+      if (w.plan_assignment) await assignSession(db, w.id, w.plan_assignment);
       await db.runAsync('DELETE FROM workout_exercises WHERE session_id=?',w.id);
       for (const e of w.workout_exercises??[]) {
         await db.runAsync('INSERT INTO workout_exercises VALUES (?,?,?,?,?,?,?)',e.id,w.id,e.exercise_id,e.exercise_name,e.exercise_type,e.sort_order,e.updated_at);
@@ -1055,4 +1086,87 @@ export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[
     for (const row of bundle.coachMemoryCandidates) await db.runAsync('INSERT INTO coach_memory_candidates (id,owner_id,payload,status,created_at,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,payload=excluded.payload,status=excluded.status,updated_at=excluded.updated_at WHERE excluded.updated_at > coach_memory_candidates.updated_at', row.id,row.owner_id,JSON.stringify(row.payload),row.status,row.created_at,row.updated_at);
     for (const row of bundle.coachFactEvidence) await db.runAsync('INSERT OR IGNORE INTO coach_fact_evidence (fact_id,episode_id,candidate_id,owner_id,created_at) VALUES (?,?,?,?,?)',row.fact_id,row.episode_id,row.candidate_id,row.owner_id,row.created_at);
   }));
+}
+
+export async function listTrainingPlans() { return readPlans(await database()); }
+export async function getTrainingProgress(at = new Date()) {
+  const plan = selectPlan(await listTrainingPlans(), at);
+  return plan ? planProgress(plan, await listHistory(), at) : null;
+}
+export async function listPlanRuns() { return readRuns(await database()); }
+export async function listPlanDecisions() { return readDecisions(await database()); }
+export async function storePlanRun(run: PlanRun) {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(() => insertRun(db, run)));
+}
+export async function createManualPlan(name: string, routineIds: string[]) {
+  const db = await database();
+  const routines = await listRoutines();
+  const profile = await getCurrentCoachingProfile();
+  const timestamp = now(); const at = new Date(timestamp);
+  return serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const current = selectPlan(await readPlans(db), at);
+    const timezone = current?.timezone ?? profile?.weeklyReview.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const start = weekStart(at, timezone);
+    const plan: TrainingPlan = { version: 1, id: makeId(), name: name.trim(), days: routineIds.map(id => {
+      const routine = routines.find(r => r.id === id); if (!routine) throw new Error('A saved workout is no longer available.');
+      return dayFromRoutine(routine, makeId());
+    }), timezone, effectiveWeek: current ? nextWeek(start) : start, createdAt: timestamp, sourceRunId: null, rationale: 'Created by you' };
+    await insertPlan(db, plan);
+    await enqueueWithDatabase(db, 'training_plan', plan.id, 'insert', plan);
+  }));
+}
+export async function startPlanDay(dayId: string, at = new Date()) {
+  const db = await database(); const preferences = await getPreferences();
+  let sessionId = '';
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const active = await db.getFirstAsync<{id:string}>("SELECT id FROM workout_sessions WHERE status='active'");
+    if (active) { sessionId = active.id; return; }
+    const plan = selectPlan(await readPlans(db), at);
+    const day = plan?.days.find(d => d.id === dayId);
+    if (!plan || !day) throw new Error('The plan changed. Open Plan and select a workout again.');
+    sessionId = makeId(); const timestamp = at.toISOString();
+    await db.runAsync('INSERT INTO workout_sessions VALUES (?,NULL,NULL,?,?,?,NULL,?,NULL)', sessionId, day.name, 'active', timestamp, timestamp);
+    await assignSession(db, sessionId, { planId: plan.id, dayId, weekStart: weekStart(at, plan.timezone), timezone: plan.timezone });
+    for (const [index, exercise] of day.exercises.entries()) {
+      const exerciseId = makeId();
+      await db.runAsync('INSERT INTO workout_exercises VALUES (?,?,?,?,?,?,?)', exerciseId, sessionId, exercise.exerciseId, exercise.name, exercise.type, index, timestamp);
+      for (let n=1;n<=exercise.setCount;n++) await db.runAsync('INSERT INTO workout_sets (id,workout_exercise_id,set_number,weight,reps,unit,completed_at,updated_at) VALUES (?,?,?,NULL,NULL,?,NULL,?)', makeId(), exerciseId, n, preferences.unit, timestamp);
+    }
+  }));
+  return sessionId;
+}
+export async function decidePlanRun(id: string, accept: boolean) {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    if ((await readDecisions(db)).some(d => d.id === id)) return;
+    const run = (await readRuns(db)).find(r => r.id === id);
+    if (!run || run.status !== 'succeeded' || !run.proposal || run.replayOf) throw new Error('This recommendation cannot be adopted.');
+    const timestamp = now(); const at = new Date(timestamp);
+    const current = selectPlan(await readPlans(db), at);
+    const context = accept ? await getCoachingContext(at, true) : null;
+    if (accept && proposalIsStale(run.input, context, current)) throw new Error('Your training data changed. Request a fresh plan before accepting.');
+    let plan: TrainingPlan | null = null;
+    if (accept) {
+      const timezone = current?.timezone ?? run.input.context.profile.weeklyReview.timezone;
+      const start = weekStart(at, timezone);
+      plan = { version: 1, id: run.id, name: run.proposal.name, days: run.proposal.days, timezone,
+        effectiveWeek: current ? nextWeek(start) : start, createdAt: timestamp, sourceRunId: run.id, rationale: run.proposal.rationale };
+      await insertPlan(db, plan);
+    }
+    const decision = { id, status: accept ? 'accepted' as const : 'declined' as const, planId: plan?.id ?? null, decidedAt: timestamp };
+    await insertDecision(db, decision);
+    await enqueueWithDatabase(db, 'coach_plan_adoption', id, 'insert', { plan, decision });
+  }));
+}
+
+async function seedE2EWeeklyPlan(db: SQLite.SQLiteDatabase) {
+  const id = '92000000-0000-4000-8000-000000000001';
+  if ((await readRuns(db)).some(r => r.id === id)) return;
+  const context = await getCoachingContext(new Date(), true);
+  if (!context) throw new Error('Missing weekly plan fixture context');
+  const exercise = SEEDED_EXERCISES.find(e => e.name === 'Barbell Bench Press')!;
+  const timestamp = now();
+  const run: PlanRun = {version:1,id,requestId:id,replayOf:null,createdAt:timestamp,completedAt:timestamp,status:'succeeded',input:{version:1,context,currentPlan:null,requestedAt:timestamp},provider:'fixture',requestedModel:'deterministic-fixture',returnedModel:'deterministic-fixture',modelVersionUnavailableReason:null,promptVersion:'fixture-v1',messages:[],parameters:{},tools:[],toolCalls:[],rawResponse:null,proposal:{name:'Three day strength',rationale:'Three sessions matching your available workout days.',limitations:['Local E2E fixture, not a generated coaching result.'],days:[1,2,3].map(n=>({id:`day-${n}`,name:`Strength ${n}`,rationale:'Practice the supported press.',evidenceWorkoutIds:[],exercises:[{exerciseId:exercise.id,name:exercise.name,type:exercise.type,setCount:1}]}))},validationErrors:[],error:null,providerRequestId:null,usage:null,inputHash:'fixture',codeVersion:'fixture',outputSchemaVersion:1};
+  await insertRun(db,run);
 }
