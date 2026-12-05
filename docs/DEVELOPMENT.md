@@ -72,6 +72,17 @@ After a successful merge, confirm the merge is on `origin/main`, then remove onl
 
 ## Build and run on the development iPhone
 
+### Choose the connection before deploying
+
+Use normal USB or local Wi-Fi deployment by default. Use the Tailscale bridge only when the iPhone is confirmed to be away from the Mac's local network and connected to another Wi-Fi network with Tailscale enabled.
+
+- Same local network or USB connected: stop the bridge if running, then use normal CoreDevice deployment.
+- Different Wi-Fi networks: start the bridge and verify a live CoreDevice connection before installing.
+- Cellular only: do not attempt bridge deployment.
+- Network location unclear: check available network evidence; ask the user if it cannot be established.
+
+Tailscale being connected does not prove the phone is away from home. Never start the bridge solely because normal discovery failed.
+
 List available devices instead of assuming the saved identifier is still valid:
 
 ```bash
