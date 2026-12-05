@@ -49,6 +49,17 @@ Before editing feature files:
 - Open `ios/WorkoutPal.xcworkspace`; use `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8` for CocoaPods and Xcode commands.
 - Run `npm run typecheck`, `npm test`, and an iOS export after material changes.
 
+## iPhone deployment — choose the connection first
+
+Use normal USB or local Wi-Fi deployment by default. Use the Tailscale bridge only when the iPhone is confirmed to be away from the Mac's local network and connected to another Wi-Fi network with Tailscale enabled.
+
+- Same local network or USB connected: stop the bridge if running, then use normal CoreDevice deployment.
+- Different Wi-Fi networks: start the bridge and verify a live CoreDevice connection before installing.
+- Cellular only: do not attempt bridge deployment.
+- Network location unclear: check available network evidence; ask the user if it cannot be established.
+
+Tailscale being connected does not prove the phone is away from home. Never start the bridge solely because normal discovery failed. See `docs/DEVELOPMENT.md` for the full CoreDevice install and Metro-over-LAN commands.
+
 ## Feature delivery and merge gate
 
 Every feature or behavior change must be verified before it is described as complete or merged. Add or update regression coverage for the changed behavior and record exact evidence on the kanban-md task.
