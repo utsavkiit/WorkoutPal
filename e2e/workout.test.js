@@ -182,6 +182,58 @@ describe('Local workout persistence', () => {
     await expect(element(by.text('0 of 2 workouts completed this week'))).toBeVisible();
   });
 
+  it('credits a Saved workout toward the weekly total without advancing plan days', async () => {
+    // Accept the Coach routine so a saved workout exists.
+    await element(by.id('tab-coach')).tap();
+    await element(by.id('coach-reviews-tab')).tap();
+    await visible(element(by.label('Review routine recommendation: Coach Full Body')));
+    await element(by.label('Review routine recommendation: Coach Full Body')).tap();
+    await visible(element(by.text('Recommended routine')));
+    await element(by.text('Accept and add routine')).tap();
+    await waitFor(element(by.text('View saved workouts'))).toBeVisible().whileElement(by.id('routine-proposal-scroll')).scroll(250, 'down');
+    await element(by.text('View saved workouts')).tap();
+    await visible(element(by.text('Saved workouts')));
+
+    // Build a four-day plan from that routine.
+    await element(by.text('Back to Plan')).tap();
+    await element(by.id('build-weekly-plan')).tap();
+    await element(by.id('plan-name')).replaceText('Four day week');
+    await element(by.id('plan-name')).tapReturnKey();
+    await element(by.id('add-plan-workout-0')).tap();
+    await element(by.id('add-plan-workout-0')).tap();
+    await element(by.id('add-plan-workout-0')).tap();
+    await element(by.id('add-plan-workout-0')).tap();
+    await waitFor(element(by.id('save-weekly-plan'))).toBeVisible().whileElement(by.id('plan-builder-scroll')).scroll(300, 'down');
+    await element(by.id('save-weekly-plan')).tap();
+    await visible(element(by.text('0 of 4 workouts completed this week')));
+
+    // Complete a Saved workout launched outside a plan day.
+    await element(by.id('tab-workout')).tap();
+    await visible(element(by.text('Coach Full Body')));
+    await element(by.text('Coach Full Body')).tap();
+    await visible(element(by.label('Set 1 weight')).atIndex(0));
+    await element(by.label('Set 1 weight')).atIndex(0).replaceText('135');
+    await element(by.label('Set 1 reps')).atIndex(0).replaceText('8');
+    await element(by.label('Complete set')).atIndex(0).tap();
+    await visible(element(by.text('Skip')));
+    await element(by.text('Skip')).tap();
+    await element(by.id('finish-workout')).tap();
+
+    // The weekly total credits it, but no specific day is complete.
+    await element(by.id('tab-plan')).tap();
+    await visible(element(by.text('1 of 4 workouts completed this week')));
+    await expect(element(by.id('start-plan-day-1'))).toBeVisible();
+    await waitFor(element(by.text('Link to a plan day'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(500, 'down');
+
+    // Link the unmatched workout to Day 1 (all days match, so explicit choice).
+    await element(by.text('Link to a plan day')).tap();
+    await element(by.text('Day 1: Coach Full Body')).tap();
+
+    // Day 1 completes and Day 2 becomes next, while the weekly count stays honest.
+    await waitFor(element(by.id('start-plan-day-2'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(600, 'up');
+    await expect(element(by.text('1 of 4 workouts completed this week'))).toBeVisible();
+  });
+
   it('chats with Coach, saves a memory, and deletes it offline-first', async () => {
     await element(by.id('tab-coach')).tap();
     await visible(element(by.id('coach-chat-input')));

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { getTrainingProgress, startPlanDay } from "../data/database";
+import { getTrainingProgress, linkSessionToPlanDay, startPlanDay } from "../data/database";
 import { PlanProgress } from "../plans/model";
 import { useApp } from "../context/AppContext";
 import { useTheme } from "../theme";
@@ -44,7 +44,7 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
         onPress={() => router.push("/routines")}
       />
     ) : null;
-  const { plan, completedDayIds, nextDayId } = progress;
+  const { plan, completedDayIds, nextDayId, weeklyAttendance, unmatchedSessions } = progress;
   const days = compact
     ? plan.days.filter((d) => d.id === nextDayId)
     : plan.days;
@@ -61,13 +61,33 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
       setBusy(false);
     }
   };
+  const link = async (sessionId: string, dayId: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await linkSessionToPlanDay(sessionId, dayId);
+      refresh();
+    } catch (e) {
+      Alert.alert("Workout not linked", String((e as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const chooseDay = (sessionId: string) =>
+    Alert.alert("Link to a plan day", undefined, [
+      ...plan.days.map((day, index) => ({
+        text: `Day ${index + 1}: ${day.name}`,
+        onPress: () => link(sessionId, day.id),
+      })),
+      { text: "Cancel", style: "cancel" as const },
+    ]);
   return (
     <View style={{ gap: 12 }}>
       <Text style={{ fontSize: 22, fontWeight: "800", color: t.text }}>
         {plan.name}
       </Text>
       <Text testID="plan-progress" style={{ color: t.secondary }}>
-        {completedDayIds.length} of {plan.days.length} workouts completed this
+        {weeklyAttendance} of {plan.days.length} workouts completed this
         week
       </Text>
       {!nextDayId && (
@@ -128,6 +148,53 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
           </Card>
         );
       })}
+      {!compact && unmatchedSessions.length > 0 && (
+        <Card>
+          <Text
+            testID="unmatched-workouts"
+            style={{ fontSize: 17, fontWeight: "800", color: t.text }}
+          >
+            Workouts this week not on a plan day
+          </Text>
+          <Text style={{ color: t.secondary }}>
+            These count toward your weekly total but not a specific day. Link
+            one to choose what comes next.
+          </Text>
+          {unmatchedSessions.map((u) => {
+            const suggested = u.suggestedDayId
+              ? plan.days.find((d) => d.id === u.suggestedDayId)
+              : null;
+            const suggestedIndex = suggested
+              ? plan.days.findIndex((d) => d.id === suggested.id) + 1
+              : null;
+            return (
+              <View key={u.sessionId} style={{ gap: 8, marginTop: 12 }}>
+                <Text style={{ color: t.text, fontWeight: "700" }}>
+                  {u.name}
+                </Text>
+                <Text style={{ color: t.secondary }}>
+                  {new Date(u.endedAt).toLocaleDateString()}
+                </Text>
+                {suggested && suggestedIndex && (
+                  <PrimaryButton
+                    testID={`link-workout-day-${suggestedIndex}`}
+                    title={`Link to Day ${suggestedIndex}`}
+                    onPress={() => link(u.sessionId, suggested.id)}
+                  />
+                )}
+                <PrimaryButton
+                  kind="secondary"
+                  testID={`choose-plan-day-${u.name}`}
+                  title={
+                    suggested ? "Choose another day" : "Link to a plan day"
+                  }
+                  onPress={() => chooseDay(u.sessionId)}
+                />
+              </View>
+            );
+          })}
+        </Card>
+      )}
       {!compact && plan.sourceRunId && (
         <PrimaryButton
           kind="secondary"

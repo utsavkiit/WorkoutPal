@@ -126,6 +126,15 @@ export async function assignSession(
   sessionId: string,
   assignment: PlanAssignment,
 ) {
+  await validateAssignment(db, assignment);
+  await db.runAsync(
+    "INSERT OR IGNORE INTO workout_plan_links (session_id,payload) VALUES (?,?)",
+    sessionId,
+    JSON.stringify(assignment),
+  );
+}
+
+async function validateAssignment(db: DB, assignment: PlanAssignment) {
   const plan = (await readPlans(db)).find((p) => p.id === assignment.planId);
   if (
     !plan ||
@@ -134,9 +143,23 @@ export async function assignSession(
     !/^\d{4}-\d{2}-\d{2}$/.test(assignment.weekStart)
   )
     throw new Error("Workout does not belong to a saved plan.");
+}
+
+// Associates (or re-associates) a workout with a plan day, overwriting any
+// previous link. Used when the user links or corrects an existing workout.
+export async function upsertSessionAssignment(
+  db: DB,
+  sessionId: string,
+  assignment: PlanAssignment,
+) {
+  await validateAssignment(db, assignment);
   await db.runAsync(
-    "INSERT OR IGNORE INTO workout_plan_links (session_id,payload) VALUES (?,?)",
+    "INSERT INTO workout_plan_links (session_id,payload) VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET payload=excluded.payload",
     sessionId,
     JSON.stringify(assignment),
   );
+}
+
+export async function unassignSession(db: DB, sessionId: string) {
+  await db.runAsync("DELETE FROM workout_plan_links WHERE session_id=?", sessionId);
 }

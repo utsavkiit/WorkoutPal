@@ -1,4 +1,4 @@
-import { planSchema, readPlans, insertPlan, readRuns, insertRun, readDecisions, insertDecision, assignSession } from './planStore';
+import { planSchema, readPlans, insertPlan, readRuns, insertRun, readDecisions, insertDecision, assignSession, upsertSessionAssignment, unassignSession } from './planStore';
 import { TrainingPlan, PlanAssignment, selectPlan, weekStart, nextWeek, planProgress, dayFromRoutine } from '../plans/model';
 import { PlanRun, proposalIsStale } from '../plans/coaching';
 import * as SQLite from 'expo-sqlite';
@@ -1006,7 +1006,8 @@ export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[
       const local = await db.getFirstAsync<{updated_at:string}>('SELECT updated_at FROM workout_sessions WHERE id=?',w.id);
       if (local && local.updated_at >= w.updated_at) continue;
       await db.runAsync(`INSERT INTO workout_sessions VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,routine_id=excluded.routine_id,name=excluded.name,status=excluded.status,started_at=excluded.started_at,ended_at=excluded.ended_at,updated_at=excluded.updated_at,synced_at=excluded.synced_at`,w.id,w.owner_id,w.routine_id,w.name,w.status,w.started_at,w.ended_at,w.updated_at,now());
-      if (w.plan_assignment) await assignSession(db, w.id, w.plan_assignment);
+      if (w.plan_assignment) await upsertSessionAssignment(db, w.id, w.plan_assignment);
+      else await unassignSession(db, w.id);
       await db.runAsync('DELETE FROM workout_exercises WHERE session_id=?',w.id);
       for (const e of w.workout_exercises??[]) {
         await db.runAsync('INSERT INTO workout_exercises VALUES (?,?,?,?,?,?,?)',e.id,w.id,e.exercise_id,e.exercise_name,e.exercise_type,e.sort_order,e.updated_at);
@@ -1136,6 +1137,59 @@ export async function startPlanDay(dayId: string, at = new Date()) {
   }));
   return sessionId;
 }
+
+// Associates an existing qualifying (completed, non-empty) workout with a plan
+// day, or corrects an earlier link. Local-first and durable: the link and the
+// refreshed snapshot are committed atomically and then enqueued so the change
+// syncs. weekStart is derived from when the workout actually ended, so a workout
+// from an earlier week never fulfils the current week's days.
+export async function linkSessionToPlanDay(sessionId: string, dayId: string) {
+  const db = await database();
+  const timestamp = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const row = await db.getFirstAsync<SessionRow>(
+      "SELECT * FROM workout_sessions WHERE id=? AND status='completed'",
+      sessionId,
+    );
+    if (!row || !row.ended_at) throw new Error('This workout is no longer available to link.');
+    const count = await db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM workout_sets ws JOIN workout_exercises we ON we.id=ws.workout_exercise_id WHERE we.session_id=? AND ws.completed_at IS NOT NULL`,
+      sessionId,
+    );
+    if (!count?.count) throw new Error('Complete at least one set before linking.');
+    const at = new Date(row.ended_at);
+    const plan = selectPlan(await readPlans(db), at);
+    if (!plan || !plan.days.some((d) => d.id === dayId))
+      throw new Error('This workout cannot be linked to the current plan.');
+    await upsertSessionAssignment(db, sessionId, {
+      planId: plan.id,
+      dayId,
+      weekStart: weekStart(at, plan.timezone),
+      timezone: plan.timezone,
+    });
+    await db.runAsync('UPDATE workout_sessions SET updated_at=? WHERE id=?', timestamp, sessionId);
+  }));
+  await enqueueWorkout(sessionId);
+}
+
+// Removes a plan-day association from a completed workout without touching the
+// workout, its sets, or its history. The refreshed snapshot (with no
+// plan_assignment) is enqueued so the unlink propagates on sync.
+export async function unlinkSessionFromPlan(sessionId: string) {
+  const db = await database();
+  const timestamp = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const row = await db.getFirstAsync<{ id: string }>(
+      'SELECT id FROM workout_sessions WHERE id=?',
+      sessionId,
+    );
+    if (!row) return;
+    await unassignSession(db, sessionId);
+    await db.runAsync('UPDATE workout_sessions SET updated_at=? WHERE id=?', timestamp, sessionId);
+  }));
+  await enqueueWorkout(sessionId);
+}
+
 export async function decidePlanRun(id: string, accept: boolean) {
   const db = await database();
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {

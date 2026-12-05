@@ -36,11 +36,22 @@ export interface PlanDecision {
   planId: string | null;
   decidedAt: string;
 }
+export interface UnmatchedWorkout {
+  sessionId: string;
+  name: string;
+  endedAt: string;
+  suggestedDayId: string | null;
+}
 export interface PlanProgress {
   plan: TrainingPlan;
   weekStart: string;
   completedDayIds: string[];
   nextDayId: string | null;
+  /** Number of qualifying workouts finished this Monday week (the weekly
+   * training-frequency credit), independent of plan-day assignment. */
+  weeklyAttendance: number;
+  /** Qualifying workouts finished this week that have no plan-day assignment. */
+  unmatchedSessions: UnmatchedWorkout[];
 }
 export function validTimezone(value: string) {
   try {
@@ -50,7 +61,7 @@ export function validTimezone(value: string) {
     return false;
   }
 }
-export function weekStart(at: Date, timezone: string): string {
+export function localDateKey(at: Date, timezone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     year: "numeric",
@@ -58,9 +69,10 @@ export function weekStart(at: Date, timezone: string): string {
     day: "2-digit",
   }).formatToParts(at);
   const get = (kind: string) => parts.find((p) => p.type === kind)!.value;
-  const date = new Date(
-    `${get("year")}-${get("month")}-${get("day")}T12:00:00Z`,
-  );
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+export function weekStart(at: Date, timezone: string): string {
+  const date = new Date(`${localDateKey(at, timezone)}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
   return date.toISOString().slice(0, 10);
 }
@@ -84,28 +96,78 @@ export function selectPlan(
       )[0] ?? null
   );
 }
+/** Suggests a plan day for an unmatched workout only on defensible evidence: a
+ * unique incomplete day whose exercises exactly match the session's. Ambiguous
+ * or empty matches return null so the user selects explicitly. */
+export function suggestPlanDay(
+  plan: TrainingPlan,
+  session: WorkoutSession,
+  completedDayIds: Set<string>,
+): string | null {
+  const sessionIds = new Set(session.exercises.map((e) => e.exerciseId));
+  if (!sessionIds.size) return null;
+  const matches = plan.days.filter((d) => {
+    if (completedDayIds.has(d.id)) return false;
+    const dayIds = new Set(d.exercises.map((e) => e.exerciseId));
+    if (dayIds.size !== sessionIds.size) return false;
+    for (const id of sessionIds) if (!dayIds.has(id)) return false;
+    return true;
+  });
+  return matches.length === 1 ? matches[0].id : null;
+}
+
 export function planProgress(
   plan: TrainingPlan,
   sessions: WorkoutSession[],
   at = new Date(),
 ): PlanProgress {
   const start = weekStart(at, plan.timezone);
+  const hasCompletedSet = (s: WorkoutSession) =>
+    s.status === "completed" &&
+    s.exercises.some((e) => e.sets.some((set) => !!set.completedAt));
+
+  // Specific-day completion preserves the original assigned-session semantics:
+  // a completed session fulfils a plan day only when it was started for this
+  // plan in this Monday week (start-week), regardless of when it finished.
   const done = new Set(
     sessions
       .filter(
         (s) =>
-          s.status === "completed" &&
+          hasCompletedSet(s) &&
           s.planAssignment?.planId === plan.id &&
-          s.planAssignment.weekStart === start &&
-          s.exercises.some((e) => e.sets.some((set) => !!set.completedAt)),
+          s.planAssignment.weekStart === start,
       )
       .map((s) => s.planAssignment!.dayId),
   );
+
+  // Weekly attendance is the training-frequency credit: every completed,
+  // non-empty session that finished in this Monday week counts once, whether
+  // or not it was launched from a plan day (legacy history and Saved workouts
+  // included). Repeat sessions and multiple sessions on one local date each
+  // count as a workout, so they never advance specific-day completion.
+  const weekSessions = sessions.filter(
+    (s) =>
+      hasCompletedSet(s) &&
+      s.endedAt &&
+      weekStart(new Date(s.endedAt), plan.timezone) === start,
+  );
+  const unmatchedSessions: UnmatchedWorkout[] = weekSessions
+    .filter((s) => !s.planAssignment)
+    .sort((a, b) => (a.endedAt! < b.endedAt! ? -1 : 1))
+    .map((s) => ({
+      sessionId: s.id,
+      name: s.name,
+      endedAt: s.endedAt!,
+      suggestedDayId: suggestPlanDay(plan, s, done),
+    }));
+
   return {
     plan,
     weekStart: start,
     completedDayIds: plan.days.filter((d) => done.has(d.id)).map((d) => d.id),
     nextDayId: plan.days.find((d) => !done.has(d.id))?.id ?? null,
+    weeklyAttendance: weekSessions.length,
+    unmatchedSessions,
   };
 }
 export function dayFromRoutine(routine: Routine, id: string): PlanDay {

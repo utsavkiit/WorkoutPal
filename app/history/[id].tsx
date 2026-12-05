@@ -18,7 +18,10 @@ import {
   deleteHistorySet,
   deleteWorkout,
   getWorkout,
+  linkSessionToPlanDay,
+  listTrainingPlans,
   saveHistoryEdits,
+  unlinkSessionFromPlan,
 } from "../../src/data/database";
 import {
   canCompleteSet,
@@ -29,6 +32,7 @@ import {
 import { WorkoutExercise, WorkoutSession, WorkoutSet } from "../../src/types";
 import { useApp } from "../../src/context/AppContext";
 import { useTheme } from "../../src/theme";
+import { TrainingPlan } from "../../src/plans/model";
 import { now, validReps, validWeight, workoutDuration } from "../../src/utils";
 
 type SetDraft = { weight: string; reps: string };
@@ -64,9 +68,13 @@ export default function HistoryDetail() {
     typeof draftFromWorkout
   > | null>(null);
   const [saving, setSaving] = useState(false);
+  const [plans, setPlans] = useState<TrainingPlan[]>([]);
 
   useEffect(() => {
     if (id) getWorkout(id).then(setItem);
+    listTrainingPlans()
+      .then(setPlans)
+      .catch(() => {});
   }, [id]);
   if (!item) return <Loading />;
 
@@ -152,6 +160,48 @@ export default function HistoryDetail() {
         },
       ],
     );
+
+  const linkedPlan = item.planAssignment
+    ? plans.find((p) => p.id === item.planAssignment!.planId)
+    : null;
+  const linkedDay = linkedPlan
+    ? linkedPlan.days.find((d) => d.id === item.planAssignment!.dayId)
+    : null;
+  const unlink = () =>
+    Alert.alert(
+      "Unlink from plan?",
+      "The workout stays in your history; it will no longer count toward a specific plan day.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Unlink",
+          style: "destructive",
+          onPress: async () => {
+            await unlinkSessionFromPlan(item.id);
+            setItem(await getWorkout(item.id));
+            refresh();
+          },
+        },
+      ],
+    );
+  const changeDay = () => {
+    if (!linkedPlan) return;
+    Alert.alert("Change plan day", undefined, [
+      ...linkedPlan.days.map((day, index) => ({
+        text: `Day ${index + 1} — ${day.name}`,
+        onPress: async () => {
+          try {
+            await linkSessionToPlanDay(item.id, day.id);
+            setItem(await getWorkout(item.id));
+            refresh();
+          } catch (e) {
+            Alert.alert("Not changed", e instanceof Error ? e.message : String(e));
+          }
+        },
+      })),
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
 
   const save = async () => {
     if (!draft) return;
@@ -351,6 +401,44 @@ export default function HistoryDetail() {
                 · {workoutDuration(item.startedAt, item.endedAt)}
               </Text>
             </>
+          )}
+          {!editing && item.planAssignment && (
+            <Card style={styles.card}>
+              <Text style={[styles.exerciseName, { color: t.text }]}>
+                Plan day
+              </Text>
+              <Text style={{ color: t.secondary, marginBottom: 10 }}>
+                {linkedPlan
+                  ? `${linkedPlan.name} · ${linkedDay?.name ?? "Unknown day"}`
+                  : "Linked to a weekly plan"}
+              </Text>
+              <View style={{ flexDirection: "row", gap: 16 }}>
+                {linkedPlan && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Change plan day"
+                    hitSlop={8}
+                    onPress={changeDay}
+                  >
+                    <Text
+                      style={[styles.headerAction, { color: t.accentDark }]}
+                    >
+                      Change day
+                    </Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Unlink from plan"
+                  hitSlop={8}
+                  onPress={unlink}
+                >
+                  <Text style={[styles.headerAction, { color: t.danger }]}>
+                    Unlink
+                  </Text>
+                </Pressable>
+              </View>
+            </Card>
           )}
           {item.exercises.map((exercise) => (
             <Card key={exercise.id} style={styles.card}>
