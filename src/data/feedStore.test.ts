@@ -14,6 +14,7 @@ import {
   RemoteFeedCardRow,
 } from "./feedStore";
 import { FEED_FIXTURE_WIRES } from "../feed/fixtures";
+import { PUBLISHED_FEED_PAYLOADS } from "../feed/publishedPayloads";
 
 function adapter(db: DatabaseSync) {
   return {
@@ -52,6 +53,38 @@ test("mergeFeedCard quarantines an invalid payload", async () => {
     row.payload = { schema_version: 99 };
     assert.equal(await mergeFeedCard(a, row), false);
     assert.equal((await listFeedCards(a, {})).items.length, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test("merges every captured published card, including four with array evidence", async () => {
+  const { db, a } = setup();
+  try {
+    for (const [index, fixture] of PUBLISHED_FEED_PAYLOADS.entries()) {
+      const publishedAt = `2026-12-0${index + 1}T12:00:00.000Z`;
+      const merged = await mergeFeedCard(a, {
+        id: fixture.id,
+        owner_id: "u1",
+        payload: fixture.payload,
+        created_at: publishedAt,
+        published_at: publishedAt,
+        archived_at: null,
+      });
+      assert.equal(merged, true, `${fixture.id} should merge`);
+    }
+    const { items, hasMore } = await listFeedCards(a, { limit: 10 });
+    assert.equal(hasMore, false);
+    assert.equal(items.length, PUBLISHED_FEED_PAYLOADS.length);
+    const arrayEvidence = items.filter((card) => Object.values(card.evidence).some(Array.isArray));
+    assert.equal(arrayEvidence.length, 4);
+    const steps = items.find((card) => card.id === "898d5908-122c-4c2c-97c4-c377959b32ce");
+    assert.equal((steps?.evidence.lifting_dates as unknown[]).length, 13);
+    const bench = items.find((card) => card.id === "bb323188-69d9-4c44-a905-794ed9ec1e61");
+    assert.deepEqual(bench?.evidence.session_ids, [
+      "8f78840d-322d-46d8-806a-f490aee4623f",
+      "08e01373-aca7-4b32-838b-af80942ca060",
+    ]);
   } finally {
     db.close();
   }

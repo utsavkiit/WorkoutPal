@@ -32,8 +32,9 @@ rejected (quarantined at sync, skipped at render) so valid cards still appear.
 ## Versioned card contract (v1)
 
 External agents produce the wire content below. Strict key whitelists, enum
-checks, string-length caps, finite-number checks, and a `<`/`>` markup guard
-make it impossible to smuggle executable code, HTML, or UI markup.
+checks, string-length caps, finite-number checks, bounded flat evidence arrays,
+and a `<`/`>` markup guard make it impossible to smuggle executable code, HTML,
+or UI markup.
 
 ```json
 {
@@ -84,8 +85,13 @@ make it impossible to smuggle executable code, HTML, or UI markup.
     segments: [{ label (1–60), value }] }] }` (≤ 6 bars, 2–6 segments each).
   - `progress`: `{ type, title?, value (≥ 0), target (> 0), unit? }`.
   - All `value` fields must be finite numbers. Units are display-only strings.
-- `evidence` — object with ≤ 12 keys (`^[a-z0-9_]+$`), values scalar only
-  (string ≤ 500, finite number, boolean, or null). No nested objects/arrays.
+- `evidence` — object with ≤ 12 keys (`^[a-z0-9_]+$`). Each value is a scalar
+  (string ≤ 500 chars, finite number, boolean, or null) or a **flat array of
+  ≤ 20 such scalars**, with each string item ≤ 120 chars (for example
+  `session_ids` or `lifting_dates`). Arrays are preserved and render as a
+  compact comma-joined list in the expandable evidence UI. Nested objects and
+  nested arrays are rejected, and no `<`/`>` markup is allowed. Prefer a scalar
+  or a string array, and keep provenance lists short.
 
 `id`, `owner_id`, `created_at`, `published_at`, and `archived_at` are assigned
 by Supabase, not by the agent. `published_at` is the server publication time
@@ -191,7 +197,11 @@ EACH CARD (exact JSON, no code, no HTML, no markup):
 - metric (optional): { label, value, unit, prefix?, trend? }
 - visualization (optional): bar_chart | line_chart | comparison | stacked_bar
   | progress, using the exact shapes above
-- evidence: flat scalar facts that back the headline (exercise, weights, dates)
+- evidence: flat scalar facts that back the headline (exercise, weights, dates).
+  A flat array of strings/numbers/booleans/null is also accepted for provenance
+  lists such as session_ids or lifting_dates: at most 20 items, each string at
+  most 120 characters. Prefer scalars or string arrays; never use nested
+  objects/arrays or < > markup.
 - sources: ["workout_pal"] and/or ["apple_health"]
 - insight_key: stable slug like "<topic>_<period_start>_<period_end>"
 - period_start / period_end: "YYYY-MM-DD" analysis window

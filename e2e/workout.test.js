@@ -264,6 +264,8 @@ describe('Local workout persistence', () => {
     await element(by.text('Show evidence')).atIndex(0).tap();
     await visible(element(by.text('Hide evidence')));
     await waitFor(element(by.text('exercise: Back Squat'))).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
+    // Array evidence stays intact and renders as a compact comma-joined list.
+    await waitFor(element(by.text('session ids: 11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222'))).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
 
     // Not useful is acknowledged and reversible inline.
     await waitFor(element(by.text('Not useful')).atIndex(0)).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');

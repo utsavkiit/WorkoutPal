@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FeedCardWireV1, validateFeedCardWire } from "./contract";
+import { PUBLISHED_FEED_PAYLOADS } from "./publishedPayloads";
 
 function validCard(overrides: Partial<FeedCardWireV1> = {}): FeedCardWireV1 {
   return {
@@ -98,6 +99,53 @@ test("rejects non-scalar evidence values", () => {
   const result = validateFeedCardWire(validCard({ evidence: { nested: { a: 1 } as never } }));
   assert.equal(result.ok, false);
   if (!result.ok) assert.match(result.errors.join(" "), /evidence/);
+});
+
+test("accepts and preserves bounded scalar evidence arrays", () => {
+  const result = validateFeedCardWire(
+    validCard({
+      evidence: {
+        session_ids: ["de7f0192-00da-4fa2-bf87-7e673a4fc14c", "b7bec097-7462-479b-9c56-289ed30cb1da"],
+        lifting_dates: ["2026-11-16", "2026-11-17"],
+        mixed: [80, true, null, "lb"],
+        scalar: 3,
+      },
+    }),
+  );
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.deepEqual(result.value.evidence.session_ids, ["de7f0192-00da-4fa2-bf87-7e673a4fc14c", "b7bec097-7462-479b-9c56-289ed30cb1da"]);
+    assert.deepEqual(result.value.evidence.lifting_dates, ["2026-11-16", "2026-11-17"]);
+    assert.deepEqual(result.value.evidence.mixed, [80, true, null, "lb"]);
+  }
+});
+
+test("every captured published card validates, including the four array-evidence cards", () => {
+  assert.equal(PUBLISHED_FEED_PAYLOADS.length, 7);
+  const arrayEvidenceCards: string[] = [];
+  for (const card of PUBLISHED_FEED_PAYLOADS) {
+    const result = validateFeedCardWire(card.payload);
+    assert.equal(result.ok, true, `${card.id}: ${result.ok ? "" : result.errors.join(" ")}`);
+    if (result.ok && Object.values(result.value.evidence).some(Array.isArray)) arrayEvidenceCards.push(card.id);
+  }
+  assert.deepEqual(arrayEvidenceCards.sort(), [
+    "00124aee-cfaa-4006-b468-62224c9bb0c8",
+    "898d5908-122c-4c2c-97c4-c377959b32ce",
+    "bb323188-69d9-4c44-a905-794ed9ec1e61",
+    "dc2a0c94-a050-464b-b27f-6fff24be120a",
+  ]);
+});
+
+test("rejects oversized, nested, or markup-bearing evidence arrays", () => {
+  const oversized = Array.from({ length: 21 }, (_, i) => `id-${i}`);
+  const longItem = ["x".repeat(121)];
+  const markup = ["<script>alert(1)</script>"];
+  const nested = [[1, 2]];
+  for (const evidence of [oversized, longItem, markup, nested]) {
+    const result = validateFeedCardWire(validCard({ evidence: { provenance: evidence as never } }));
+    assert.equal(result.ok, false, `expected rejection for ${JSON.stringify(evidence).slice(0, 60)}`);
+    if (!result.ok) assert.match(result.errors.join(" "), /evidence\.provenance/);
+  }
 });
 
 test("rejects empty or oversized sources", () => {

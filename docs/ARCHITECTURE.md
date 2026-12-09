@@ -145,8 +145,10 @@ driven by the card's `visualization` type, never its `category`.
 
 `src/feed/contract.ts` defines the versioned v1 wire contract (snake_case) with
 strict key whitelists, enum checks, string-length caps, finite-number checks,
-and a `<`/`>` markup guard, so an agent cannot supply executable code, HTML, or
-UI markup. `src/feed/model.ts` maps the validated wire card into the camelCase
+bounded flat evidence arrays, and a `<`/`>` markup guard, so an agent cannot
+supply executable code, HTML, or UI markup. Evidence arrays are preserved and
+rendered as a compact comma-joined list. `src/feed/model.ts` maps the validated
+wire card into the camelCase
 `FitnessFeedCard` the app renders and centralizes ordering (published_at desc,
 id desc tie-break), idempotent deduplication, render-shape selection, and
 category metadata. Seven render shapes are supported: `bar_chart`, `line_chart`,

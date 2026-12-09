@@ -7,10 +7,11 @@
 // camelCase `FitnessFeedCard` model for rendering.
 //
 // Validation is strict: exact key whitelists, enum checks, string-length caps,
-// finite-number checks, and a `<`/`>` guard mean an agent can never smuggle
-// executable code, HTML, or UI markup. Unknown `category` values remain valid
-// (rendering degrades gracefully); unknown `visualization.type` values degrade
-// to metric/text rendering; unsupported `schema_version` values are rejected.
+// finite-number checks, bounded scalar arrays, and a `<`/`>` guard mean an agent
+// can never smuggle executable code, HTML, or UI markup. Unknown `category`
+// values remain valid (rendering degrades gracefully); unknown
+// `visualization.type` values degrade to metric/text rendering; unsupported
+// `schema_version` values are rejected.
 
 export const FEED_CARD_SCHEMA_VERSION = 1 as const;
 
@@ -59,12 +60,19 @@ export interface FeedCardWireV1 {
   summary: string;
   metric: FeedMetric | null;
   visualization: FeedVisualization | null;
-  evidence: Record<string, string | number | boolean | null>;
+  evidence: FeedEvidence;
   sources: string[];
   insight_key: string;
   period_start: string | null;
   period_end: string | null;
 }
+
+export type FeedEvidenceScalar = string | number | boolean | null;
+// Evidence values are deliberately scalar or a flat array of scalars. The
+// publisher needs arrays for provenance lists (session ids, lifting dates), but
+// nested objects/arrays are never accepted.
+export type FeedEvidenceValue = FeedEvidenceScalar | FeedEvidenceScalar[];
+export type FeedEvidence = Record<string, FeedEvidenceValue>;
 
 export type FeedValidation<T> = { ok: true; value: T } | { ok: false; errors: string[] };
 
@@ -262,7 +270,29 @@ function validateVisualization(value: unknown, errors: string[]): FeedVisualizat
   // the card degrade to its metric/text shape instead of rejecting the card.
   return null;
 }
-function validateEvidence(value: unknown, errors: string[]): Record<string, string | number | boolean | null> {
+function validateEvidenceScalar(
+  item: unknown,
+  maxChars: number,
+  label: string,
+  errors: string[],
+): item is FeedEvidenceScalar {
+  if (typeof item === "string") {
+    if (item.length > maxChars || !noMarkup(item)) {
+      errors.push(`${label} must be at most ${maxChars} characters without markup.`);
+      return false;
+    }
+    return true;
+  }
+  if (typeof item === "boolean" || item === null) return true;
+  if (isFiniteNumber(item)) return true;
+  errors.push(`${label} must be a string, number, boolean, or null.`);
+  return false;
+}
+
+const MAX_EVIDENCE_ARRAY_ITEMS = 20;
+const MAX_EVIDENCE_ARRAY_ITEM_CHARS = 120;
+
+function validateEvidence(value: unknown, errors: string[]): FeedEvidence {
   if (value === null || value === undefined) return {};
   if (!isRecord(value)) {
     errors.push("evidence must be an object or null.");
@@ -270,7 +300,7 @@ function validateEvidence(value: unknown, errors: string[]): Record<string, stri
   }
   const keys = Object.keys(value);
   if (keys.length > 12) errors.push("evidence may have at most 12 fields.");
-  const out: Record<string, string | number | boolean | null> = {};
+  const out: FeedEvidence = {};
   for (const key of keys) {
     if (!KEY_RE.test(key) || key.length > 60) {
       errors.push(`evidence key "${key}" is invalid.`);
@@ -282,7 +312,25 @@ function validateEvidence(value: unknown, errors: string[]): Record<string, stri
       else out[key] = item;
     } else if (typeof item === "boolean" || item === null) out[key] = item;
     else if (isFiniteNumber(item)) out[key] = item;
-    else errors.push(`evidence.${key} must be a string, number, boolean, or null.`);
+    else if (Array.isArray(item)) {
+      if (item.length > MAX_EVIDENCE_ARRAY_ITEMS) {
+        errors.push(`evidence.${key} may have at most ${MAX_EVIDENCE_ARRAY_ITEMS} items.`);
+        continue;
+      }
+      const items: FeedEvidenceScalar[] = [];
+      let valid = true;
+      for (let index = 0; index < item.length; index += 1) {
+        const entry = item[index];
+        if (!validateEvidenceScalar(entry, MAX_EVIDENCE_ARRAY_ITEM_CHARS, `evidence.${key}[${index}]`, errors)) {
+          valid = false;
+        } else {
+          items.push(entry);
+        }
+      }
+      if (valid) out[key] = items;
+    } else {
+      errors.push(`evidence.${key} must be a string, number, boolean, null, or a flat array of those values.`);
+    }
   }
   return out;
 }
