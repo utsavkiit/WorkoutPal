@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { feedCardFromWire, feedCardShape, compareFeedCardsDesc, dedupeFeedCards, categoryMeta } from "./model";
+import { feedCardFromWire, feedCardShape, compareFeedCardsDesc, dedupeFeedCards, categoryMeta, formatEvidenceValue } from "./model";
 import { FeedCardWireV1 } from "./contract";
 import { FEED_FIXTURE_WIRES, feedFixtureCards } from "./fixtures";
 
@@ -43,6 +43,16 @@ test("dedupeFeedCards removes duplicate ids and insight_keys", () => {
   assert.equal(result.length, cards.length);
   // newest first preserved
   for (let i = 1; i < result.length; i++) assert.equal(compareFeedCardsDesc(result[i - 1], result[i]) <= 0, true);
+});
+
+test("formatEvidenceValue renders scalar arrays as a compact comma-joined list", () => {
+  assert.equal(formatEvidenceValue(["a", "b", "c"]), "a, b, c");
+  assert.equal(formatEvidenceValue(["2026-11-16", "2026-11-17"]), "2026-11-16, 2026-11-17");
+  assert.equal(formatEvidenceValue([1, 2.5, true, null]), "1, 2.5, true");
+  assert.equal(formatEvidenceValue([]), "");
+  assert.equal(formatEvidenceValue(42), "42");
+  assert.equal(formatEvidenceValue("Back Squat"), "Back Squat");
+  assert.equal(formatEvidenceValue(null), "");
 });
 
 test("categoryMeta maps known categories and degrades unknown ones", () => {

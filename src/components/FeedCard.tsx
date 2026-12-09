@@ -9,7 +9,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Card } from "./ui";
 import { useTheme } from "../theme";
-import { categoryMeta, feedCardShape } from "../feed/model";
+import { categoryMeta, feedCardShape, formatEvidenceValue } from "../feed/model";
+import { FeedEvidence } from "../feed/contract";
 import { FeedListItem } from "../data/feedStore";
 import { CardVisualization, MetricBlock } from "./charts";
 
@@ -25,10 +26,11 @@ function periodLabel(start: string | null, end: string | null): string | null {
   return start ?? end;
 }
 
-function evidenceEntries(evidence: Record<string, string | number | boolean | null>): { key: string; value: string }[] {
+function evidenceEntries(evidence: FeedEvidence): { key: string; value: string }[] {
   return Object.entries(evidence)
-    .filter(([, value]) => value !== null && value !== undefined && value !== "")
-    .map(([key, value]) => ({ key: key.replace(/_/g, " "), value: String(value) }));
+    .filter(([, value]) => value !== null && value !== undefined)
+    .map(([key, value]) => ({ key: key.replace(/_/g, " "), value: formatEvidenceValue(value) }))
+    .filter((entry) => entry.value !== "");
 }
 
 export function FeedCard({

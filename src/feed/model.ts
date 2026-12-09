@@ -8,6 +8,8 @@
 import {
   FEED_CATEGORIES,
   FeedCardWireV1,
+  FeedEvidence,
+  FeedEvidenceValue,
   FeedMetric,
   FeedVisualization,
   FeedValidation,
@@ -23,7 +25,7 @@ export interface FitnessFeedCard {
   summary: string;
   metric: FeedMetric | null;
   visualization: FeedVisualization | null;
-  evidence: Record<string, string | number | boolean | null>;
+  evidence: FeedEvidence;
   sources: string[];
   insightKey: string;
   periodStart: string | null;
@@ -73,6 +75,18 @@ export function feedCardFromWire(wire: FeedCardWireV1, storage: FeedCardStorage)
     publishedAt: storage.publishedAt,
     archivedAt: storage.archivedAt,
   };
+}
+
+// Evidence arrays are stored intact and rendered as a compact comma-joined
+// list. Null entries are omitted from display but remain in persistence.
+export function formatEvidenceValue(value: FeedEvidenceValue): string {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (item === null ? "" : String(item)))
+      .filter((item) => item !== "")
+      .join(", ");
+  }
+  return value === null ? "" : String(value);
 }
 
 // Rendering depends on the visualization type, never the category. Unknown
