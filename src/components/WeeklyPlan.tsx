@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { getTrainingProgress, linkSessionToPlanDay, startPlanDay } from "../data/database";
-import { PlanProgress } from "../plans/model";
+import { isPlanDaySession, PlanProgress } from "../plans/model";
 import { useApp } from "../context/AppContext";
 import { useTheme } from "../theme";
 import { Card, PrimaryButton } from "./ui";
@@ -101,9 +101,12 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
       {days.map((day) => {
         const index = plan.days.findIndex((d) => d.id === day.id);
         const active =
-          activeWorkout?.planAssignment?.planId === plan.id &&
-          activeWorkout.planAssignment.dayId === day.id &&
-          activeWorkout.planAssignment.weekStart === progress.weekStart;
+          activeWorkout?.planAssignment?.dayId === day.id &&
+          isPlanDaySession(
+            activeWorkout?.planAssignment,
+            plan,
+            progress.weekStart,
+          );
         const status = active
           ? "In progress"
           : completedDayIds.includes(day.id)
