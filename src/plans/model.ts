@@ -116,6 +116,22 @@ export function suggestPlanDay(
   return matches.length === 1 ? matches[0].id : null;
 }
 
+/** True when a session was started for one of this plan's days in the given
+ * Monday week. Day ids are stable across a same-week plan revision, so a
+ * session recorded under a superseded revision (different planId) still
+ * fulfils the surviving day; the weekStart guard keeps other weeks out. */
+export function isPlanDaySession(
+  assignment: PlanAssignment | null | undefined,
+  plan: TrainingPlan,
+  start: string,
+): boolean {
+  return (
+    !!assignment &&
+    assignment.weekStart === start &&
+    plan.days.some((d) => d.id === assignment.dayId)
+  );
+}
+
 export function planProgress(
   plan: TrainingPlan,
   sessions: WorkoutSession[],
@@ -127,15 +143,16 @@ export function planProgress(
     s.exercises.some((e) => e.sets.some((set) => !!set.completedAt));
 
   // Specific-day completion preserves the original assigned-session semantics:
-  // a completed session fulfils a plan day only when it was started for this
-  // plan in this Monday week (start-week), regardless of when it finished.
+  // a completed session fulfils a plan day only when it was started for one of
+  // this plan's days in this Monday week (start-week), regardless of when it
+  // finished and of which plan revision stored the assignment. A plan revision
+  // saved mid-week reuses the day ids it carries over, so earlier workouts for
+  // those days must keep counting.
   const done = new Set(
     sessions
       .filter(
         (s) =>
-          hasCompletedSet(s) &&
-          s.planAssignment?.planId === plan.id &&
-          s.planAssignment.weekStart === start,
+          hasCompletedSet(s) && isPlanDaySession(s.planAssignment, plan, start),
       )
       .map((s) => s.planAssignment!.dayId),
   );
