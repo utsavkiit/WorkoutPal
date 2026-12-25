@@ -7,6 +7,8 @@ export default function TabLayout(){const t=useTheme();return <Tabs screenOption
   <Tabs.Screen name="index" options={{title:'Home',tabBarButtonTestID:'tab-home',tabBarIcon:({color,size})=><Ionicons name="home-outline" color={color} size={size}/>}}/>
   <Tabs.Screen name="routines" options={{title:'Plan',tabBarButtonTestID:'tab-plan',tabBarIcon:({color,size})=><Ionicons name="list-outline" color={color} size={size}/>}}/>
   <Tabs.Screen name="history" options={{title:'History',tabBarButtonTestID:'tab-history',tabBarIcon:({color,size})=><Ionicons name="time-outline" color={color} size={size}/>}}/>
-  <Tabs.Screen name="coach" options={{title:'Coach',tabBarButtonTestID:'tab-coach',tabBarIcon:({color,size})=><Ionicons name="sparkles-outline" color={color} size={size}/>}}/>
+  <Tabs.Screen name="food" options={{title:'Food',tabBarButtonTestID:'tab-food',tabBarIcon:({color,size})=><Ionicons name="nutrition-outline" color={color} size={size}/>}}/>
+  {/* Coach stays routable (Settings -> Open Coach) but no longer has a tab. */}
+  <Tabs.Screen name="coach" options={{href:null}}/>
   <Tabs.Screen name="settings" options={{title:'Settings',tabBarButtonTestID:'tab-settings',tabBarIcon:({color,size})=><Ionicons name="settings-outline" color={color} size={size}/>}}/>
 </Tabs>}

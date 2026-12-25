@@ -1,0 +1,190 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Card, PrimaryButton, Screen } from '../../src/components/ui';
+import { useApp } from '../../src/context/AppContext';
+import { archiveFood, createCustomFood, ensureFoodCatalog, keepBrandedFood, listRecentFoods, logFoodEntry, searchFoodCatalog } from '../../src/data/database';
+import { BrandedFood, normalizeBrandQuery } from '../../src/nutrition/brandedFoods';
+import { searchBrandedFoods } from '../../src/services/foodBrands';
+import { Food, MEALS, MEAL_LABELS, Meal, QuantityUnit, formatKcal, formatMacro, isDayKey, localDayKey, parseNumberField, quantityToServings, scaleMacros, usdaFoodId } from '../../src/nutrition/food';
+import { useTheme } from '../../src/theme';
+
+type Mode = 'search' | 'log' | 'create';
+type Scope = 'all' | 'branded' | 'custom';
+const SCOPES: readonly [Scope, string][] = [['all', 'All foods'], ['branded', 'US brands'], ['custom', 'My foods']];
+/** Wait for a pause in typing: each lookup spends part of the shared USDA hourly limit. */
+const BRAND_SEARCH_DELAY_MS = 700;
+type Online = { state: 'idle' | 'loading' } | { state: 'done'; foods: BrandedFood[] } | { state: 'error'; message: string };
+const asMeal = (value: unknown): Meal => (MEALS.includes(value as Meal) ? (value as Meal) : 'snack');
+
+export default function AddFood() {
+  const t = useTheme(); const router = useRouter(); const { refresh } = useApp();
+  const params = useLocalSearchParams<{ day?: string; meal?: string }>();
+  const day = typeof params.day === 'string' && isDayKey(params.day) ? params.day : localDayKey();
+  const [meal, setMeal] = useState<Meal>(asMeal(params.meal));
+  const [mode, setMode] = useState<Mode>('search');
+  const [catalog, setCatalog] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [query, setQuery] = useState(''); const [scope, setScope] = useState<Scope>('all');
+  const [results, setResults] = useState<Food[]>([]); const [recents, setRecents] = useState<Food[]>([]);
+  const [food, setFood] = useState<Food | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [online, setOnline] = useState<Online>({ state: 'idle' }); const [attempt, setAttempt] = useState(0);
+
+  const loadCatalog = useCallback(() => { setCatalog('loading'); ensureFoodCatalog().then(() => setCatalog('ready')).catch(error => { console.warn('[food] catalog failed:', error); setCatalog('error'); }); }, []);
+  useEffect(loadCatalog, [loadCatalog]);
+
+  // Re-run when the catalog becomes ready, the query changes, or a custom food is added/removed (mode returns to search).
+  useEffect(() => {
+    if (catalog !== 'ready' || mode !== 'search') return;
+    let cancelled = false;
+    Promise.all([searchFoodCatalog({ query, scope }), listRecentFoods()]).then(([found, recent]) => { if (!cancelled) { setResults(found); setRecents(recent); } }).catch(console.warn);
+    return () => { cancelled = true; };
+  }, [catalog, mode, query, scope]);
+
+  const brandQuery = scope === 'branded' ? normalizeBrandQuery(query) : null;
+  useEffect(() => {
+    if (!brandQuery) { setOnline({ state: 'idle' }); return; }
+    let cancelled = false; setOnline({ state: 'loading' });
+    const timer = setTimeout(() => {
+      searchBrandedFoods(brandQuery).then(foods => { if (!cancelled) setOnline({ state: 'done', foods }); })
+        .catch(error => { if (!cancelled) setOnline({ state: 'error', message: error instanceof Error ? error.message : String(error) }); });
+    }, BRAND_SEARCH_DELAY_MS);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [brandQuery, attempt]);
+
+  const done = () => { refresh(); router.back(); };
+  const pick = (item: Food) => { Keyboard.dismiss(); setFood(item); setMode('log'); };
+  const pickBranded = async (item: BrandedFood) => { try { pick(await keepBrandedFood(item)); } catch (error) { Alert.alert('Could not open food', error instanceof Error ? error.message : String(error)); } };
+  const showRecents = !query.trim() && scope === 'all';
+  // Foods already on the phone come first; the online list only adds what is not saved yet.
+  const local = (showRecents ? recents : results).map(item => ({ id: item.id, item, source: item.source, open: () => pick(item) }));
+  const saved = new Set(local.map(row => row.id));
+  const found = online.state === 'done' && scope === 'branded' ? online.foods.map(item => ({ id: usdaFoodId(item.fdcId), item, source: 'branded' as const, open: () => { void pickBranded(item); } })).filter(row => !saved.has(row.id)) : [];
+  const list = [...local, ...found];
+  const emptyText = showRecents ? 'Search thousands of USDA foods, or create your own below.'
+    : scope === 'branded' ? (brandQuery ? 'No matching brands. You can create it below.' : 'Type a brand or product, for example "Chobani vanilla". Brands you pick are saved on this phone.')
+    : scope === 'custom' && !query.trim() ? 'You have not created any foods yet.' : 'No matching foods. You can create it below.';
+
+  return <Screen>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={styles.header}>
+        <Pressable testID="food-add-close" accessibilityRole="button" accessibilityLabel={mode === 'search' ? 'Close' : 'Back'} onPress={() => (mode === 'search' ? router.back() : setMode('search'))} style={styles.headerButton}><Ionicons name={mode === 'search' ? 'close' : 'chevron-back'} size={28} color={t.text} /></Pressable>
+        <Text style={[styles.title, { color: t.text }]}>{mode === 'create' ? 'New food' : mode === 'log' ? 'Log food' : 'Add food'}</Text>
+        <View style={styles.headerButton} />
+      </View>
+      {mode === 'search' && <>
+        <View style={styles.searchBlock}>
+          <TextInput testID="food-search" accessibilityLabel="Search foods" value={query} onChangeText={setQuery} placeholder={scope === 'branded' ? 'Search US brands' : 'Search foods'} placeholderTextColor={t.secondary} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" returnKeyType="search" style={[styles.input, { color: t.text, backgroundColor: t.input }]} />
+          <View style={styles.chips}>
+            {SCOPES.map(([value, label]) => <Pressable key={value} testID={`food-scope-${value}`} accessibilityRole="button" accessibilityState={{ selected: scope === value }} onPress={() => setScope(value)} style={[styles.chip, { backgroundColor: scope === value ? t.accent : t.elevated }]}><Text style={{ color: scope === value ? '#07150C' : t.text, fontWeight: '700' }}>{label}</Text></Pressable>)}
+          </View>
+        </View>
+        {catalog === 'loading' ? <View style={styles.center}><ActivityIndicator color={t.accent} /><Text style={[styles.hint, { color: t.secondary }]}>Preparing the USDA food database…</Text></View>
+          : catalog === 'error' ? <View style={styles.center}><Text style={[styles.hint, { color: t.secondary }]}>The USDA food database could not be loaded. Your own foods still work.</Text><PrimaryButton title="Try again" onPress={loadCatalog} /></View>
+          : <FlatList testID="food-results" data={list} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.list}
+            ListHeaderComponent={showRecents && recents.length ? <Text style={[styles.section, { color: t.secondary }]}>RECENT</Text> : null}
+            ListEmptyComponent={online.state === 'loading' || online.state === 'error' ? null : <Text style={[styles.hint, { color: t.secondary }]}>{emptyText}</Text>}
+            renderItem={({ item: { item, source, open } }) => <Pressable accessibilityRole="button" accessibilityLabel={`Select ${item.name}`} onPress={open}><Card style={styles.row}><View style={{ flex: 1 }}><Text style={[styles.name, { color: t.text }]} numberOfLines={2}>{item.name}</Text><Text style={[styles.sub, { color: t.secondary }]} numberOfLines={1}>{source === 'custom' ? 'My food · ' : item.brand ? `${item.brand} · ` : ''}{item.servingLabel}</Text></View><Text style={[styles.kcal, { color: t.text }]}>{formatKcal(item.calories)}<Text style={[styles.sub, { color: t.secondary }]}> kcal</Text></Text></Card></Pressable>}
+            ListFooterComponent={<View style={{ marginTop: 8, gap: 10 }}>
+              {scope === 'branded' && online.state === 'loading' && <View style={styles.center}><ActivityIndicator color={t.accent} /><Text style={[styles.sub, { color: t.secondary }]}>Searching US brands…</Text></View>}
+              {scope === 'branded' && online.state === 'error' && <><Text testID="brand-search-error" style={[styles.hint, { color: t.secondary, padding: 8 }]}>{online.message}</Text><PrimaryButton testID="brand-search-retry" kind="secondary" title="Try again" onPress={() => setAttempt(value => value + 1)} /></>}
+              {scope === 'all' && normalizeBrandQuery(query) && <PrimaryButton testID="search-brands" kind="secondary" title="Search US brands" onPress={() => setScope('branded')} />}
+              <PrimaryButton testID="create-custom-food" kind="secondary" title="Create custom food" onPress={() => setMode('create')} />
+              {scope === 'branded' && <Text style={[styles.sub, { color: t.secondary, textAlign: 'center' }]}>Brand data: USDA FoodData Central. Check the label if it matters.</Text>}
+            </View>} />}
+      </>}
+      {mode === 'log' && food && <LogPanel food={food} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); setMode('search'); }}
+        onLog={async (quantity) => { setSaving(true); try { await logFoodEntry({ food, quantity, meal, day }); done(); } catch (error) { Alert.alert('Could not log food', error instanceof Error ? error.message : String(error)); setSaving(false); } }} />}
+      {mode === 'create' && <CreateForm initialName={query} onCreated={created => { refresh(); pick(created); }} />}
+    </KeyboardAvoidingView>
+  </Screen>;
+}
+
+function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: Food; meal: Meal; setMeal: (meal: Meal) => void; saving: boolean; onLog: (quantity: number) => void; onRemoveFood: () => void }) {
+  const t = useTheme();
+  const canGrams = !!food.servingGrams;
+  const [unit, setUnit] = useState<QuantityUnit>('servings');
+  const [raw, setRaw] = useState('1');
+  const servings = quantityToServings(raw, unit, food.servingGrams);
+  const preview = useMemo(() => (servings === null ? null : scaleMacros(food, servings)), [food, servings]);
+  const switchUnit = (next: QuantityUnit) => {
+    if (next === unit) return;
+    const current = quantityToServings(raw, unit, food.servingGrams);
+    setUnit(next);
+    if (current !== null) setRaw(String(next === 'grams' ? Math.round(current * (food.servingGrams ?? 0) * 10) / 10 : Math.round(current * 100) / 100));
+  };
+  const confirmRemove = () => Alert.alert('Delete this food?', 'It will no longer appear in search. Entries you already logged are kept.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete food', style: 'destructive', onPress: onRemoveFood }]);
+  return <><ScrollView testID="log-food-scroll" style={{ flex: 1 }} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <Text testID="log-food-name" style={[styles.foodTitle, { color: t.text }]}>{food.name}</Text>
+    {food.brand && <Text testID="log-food-brand" style={[styles.sub, { color: t.secondary }]}>{food.brand}</Text>}
+    <Text style={[styles.sub, { color: t.secondary }]}>1 serving = {food.servingLabel} · {formatKcal(food.calories)} kcal</Text>
+    {canGrams && <View style={styles.chips}>{(['servings', 'grams'] as const).map(value => <Pressable key={value} testID={`food-unit-${value}`} accessibilityRole="button" accessibilityState={{ selected: unit === value }} onPress={() => switchUnit(value)} style={[styles.chip, { backgroundColor: unit === value ? t.accent : t.elevated }]}><Text style={{ color: unit === value ? '#07150C' : t.text, fontWeight: '700' }}>{value === 'servings' ? 'Servings' : 'Grams'}</Text></Pressable>)}</View>}
+    <Text style={[styles.label, { color: t.secondary }]}>{unit === 'grams' ? 'AMOUNT (G)' : 'NUMBER OF SERVINGS'}</Text>
+    <TextInput testID="food-quantity" accessibilityLabel="Amount" value={raw} onChangeText={setRaw} keyboardType="decimal-pad" selectTextOnFocus style={[styles.input, { color: t.text, backgroundColor: t.input }]} />
+    {servings === null && <Text style={{ color: t.danger }}>Enter an amount greater than zero.</Text>}
+    <Text style={[styles.label, { color: t.secondary }]}>MEAL</Text>
+    <View style={styles.chips}>{MEALS.map(value => <Pressable key={value} testID={`food-meal-${value}`} accessibilityRole="button" accessibilityState={{ selected: meal === value }} onPress={() => setMeal(value)} style={[styles.chip, { backgroundColor: meal === value ? t.accent : t.elevated }]}><Text style={{ color: meal === value ? '#07150C' : t.text, fontWeight: '700' }}>{MEAL_LABELS[value]}</Text></Pressable>)}</View>
+    <Card>
+      <Text testID="log-food-calories" style={[styles.kcal, { color: t.text, fontSize: 28 }]}>{preview ? formatKcal(preview.calories) : '–'}<Text style={[styles.sub, { color: t.secondary }]}> kcal</Text></Text>
+      <Text style={[styles.sub, { color: t.secondary, marginTop: 4 }]}>{preview ? `Protein ${formatMacro(preview.proteinG)} g · Carbs ${formatMacro(preview.carbsG)} g · Fat ${formatMacro(preview.fatG)} g` : 'Nutrition appears once the amount is valid.'}</Text>
+    </Card>
+    {food.source === 'custom' && <PrimaryButton testID="delete-custom-food" kind="danger" title="Delete this food" onPress={confirmRemove} />}
+  </ScrollView>
+  <View style={styles.footer}>
+    <PrimaryButton testID="log-food" title={saving ? 'Logging…' : 'Log food'} disabled={servings === null || saving} onPress={() => servings !== null && onLog(servings)} />
+  </View></>;
+}
+
+function CreateForm({ initialName, onCreated }: { initialName: string; onCreated: (food: Food) => void }) {
+  const t = useTheme();
+  const [form, setForm] = useState({ name: initialName.trim(), serving: '1 serving', grams: '', calories: '', protein: '', carbs: '', fat: '' });
+  const [error, setError] = useState<string | null>(null); const [saving, setSaving] = useState(false);
+  const set = (key: keyof typeof form) => (value: string) => { setError(null); setForm(current => ({ ...current, [key]: value })); };
+  const save = async () => {
+    setSaving(true); setError(null);
+    try {
+      const grams = form.grams.trim() === '' ? null : parseNumberField(form.grams);
+      onCreated(await createCustomFood({ name: form.name, servingLabel: form.serving, servingGrams: grams, calories: parseNumberField(form.calories), proteinG: parseNumberField(form.protein), carbsG: parseNumberField(form.carbs), fatG: parseNumberField(form.fat) }));
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setSaving(false); }
+  };
+  const field = (label: string, key: keyof typeof form, testID: string, opts: { numeric?: boolean; placeholder?: string } = {}) => <View style={{ flex: 1 }}>
+    <Text style={[styles.label, { color: t.secondary }]}>{label}</Text>
+    <TextInput testID={testID} accessibilityLabel={label} value={form[key]} onChangeText={set(key)} placeholder={opts.placeholder} placeholderTextColor={t.secondary} keyboardType={opts.numeric ? 'decimal-pad' : 'default'} style={[styles.input, { color: t.text, backgroundColor: t.input }]} />
+  </View>;
+  return <><ScrollView testID="custom-food-form" style={{ flex: 1 }} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
+    {field('NAME', 'name', 'custom-food-name', { placeholder: 'e.g. Protein bar' })}
+    {field('ONE SERVING IS', 'serving', 'custom-food-serving', { placeholder: 'e.g. 1 bar or 1 cup' })}
+    {field('SERVING WEIGHT IN GRAMS (OPTIONAL)', 'grams', 'custom-food-grams', { numeric: true, placeholder: 'Lets you log by weight' })}
+    <Text style={[styles.section, { color: t.secondary }]}>NUTRITION PER SERVING</Text>
+    {field('CALORIES', 'calories', 'custom-food-calories', { numeric: true, placeholder: '0' })}
+    <View style={styles.chips}>{field('PROTEIN (G)', 'protein', 'custom-food-protein', { numeric: true, placeholder: '0' })}{field('CARBS (G)', 'carbs', 'custom-food-carbs', { numeric: true, placeholder: '0' })}{field('FAT (G)', 'fat', 'custom-food-fat', { numeric: true, placeholder: '0' })}</View>
+  </ScrollView>
+  <View style={styles.footer}>
+    {error && <Text testID="custom-food-error" style={{ color: t.danger }}>{error}</Text>}
+    <PrimaryButton testID="save-custom-food" title={saving ? 'Saving…' : 'Save and continue'} disabled={saving} onPress={save} />
+  </View></>;
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 4 },
+  headerButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 20, fontWeight: '800' },
+  searchBlock: { paddingHorizontal: 20, gap: 10 },
+  input: { minHeight: 52, borderRadius: 14, paddingHorizontal: 14, fontSize: 17 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 44, borderRadius: 12, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  list: { padding: 20, paddingBottom: 60, gap: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  name: { fontSize: 16, fontWeight: '700' },
+  sub: { fontSize: 13, lineHeight: 18 },
+  kcal: { fontSize: 17, fontWeight: '800' },
+  section: { fontSize: 12, fontWeight: '900', letterSpacing: 1.2, marginTop: 6, marginBottom: 2 },
+  label: { fontSize: 12, fontWeight: '800', letterSpacing: 1, marginBottom: 6, marginTop: 4 },
+  hint: { fontSize: 15, lineHeight: 21, textAlign: 'center', padding: 24 },
+  center: { alignItems: 'center', justifyContent: 'center', padding: 30, gap: 12 },
+  form: { padding: 20, paddingBottom: 40, gap: 12 },
+  /** Pinned below the form so the action stays above the keyboard. */
+  footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, gap: 8 },
+  foodTitle: { fontSize: 24, fontWeight: '900' },
+});

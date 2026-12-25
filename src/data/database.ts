@@ -41,6 +41,24 @@ import {
   RemoteFeedCardRow,
 } from './feedStore';
 import { FEED_FIXTURE_WIRES } from '../feed/fixtures';
+import {
+  foodSchema,
+  seedUsdaFoods,
+  searchFoods as searchFoodsIn,
+  listRecentFoods as listRecentFoodsIn,
+  getFood as getFoodIn,
+  insertCustomFood,
+  archiveCustomFood,
+  logFood as logFoodIn,
+  listEntries as listFoodEntriesIn,
+  softDeleteEntry,
+  restoreEntry,
+  attachFoodOwner,
+  saveBrandedFood,
+  FoodSearchOptions,
+} from './foodStore';
+import { BrandedFood } from '../nutrition/brandedFoods';
+import { CustomFoodInput, Food, FoodLogEntry, Meal, UsdaFoodRow } from '../nutrition/food';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let initializePromise: Promise<void> | null = null;
@@ -194,7 +212,7 @@ CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(se
 
 async function initializeDatabaseOnce() {
   const db = await database();
-  await db.execAsync(schema + planSchema + feedSchema);
+  await db.execAsync(schema + planSchema + feedSchema + foodSchema);
   const pref = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM preferences');
   if (!pref?.count) await db.runAsync('INSERT INTO preferences VALUES (?, ?, ?, ?)', 'local', 'lb', 90, now());
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
@@ -632,6 +650,7 @@ export async function attachLocalOwner(ownerId: string) {
     await db.runAsync('UPDATE coach_chat_sessions SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE coach_chat_messages SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE fitness_feed_feedback SET owner_id=? WHERE owner_id IS NULL', ownerId);
+    await attachFoodOwner(db, ownerId);
   }));
 }
 
@@ -1395,4 +1414,80 @@ export async function undoFeedNotUseful(cardId: string): Promise<void> {
   const db = await database();
   await undoFeedNotUsefulFrom(db, cardId);
   await enqueue('feed_card_feedback', cardId, 'delete', { card_id: cardId, updated_at: now() });
+}
+
+// ---------------------------------------------------------------------------
+// Food logging. The USDA catalog is bundled and seeded on first use (not at
+// startup, so cold launch is unaffected). Foods and log entries live only in
+// SQLite on this phone: nothing here is queued in the outbox or sent to Supabase.
+// ---------------------------------------------------------------------------
+
+let foodCatalogPromise: Promise<void> | null = null;
+
+async function loadUsdaCatalog(): Promise<UsdaFoodRow[]> {
+  const module = await import('./usdaFoods.json');
+  return ((module as { default?: unknown }).default ?? module) as UsdaFoodRow[];
+}
+
+/** Seeds the bundled USDA foods once per catalog version. Safe to call repeatedly and concurrently. */
+export function ensureFoodCatalog(): Promise<void> {
+  foodCatalogPromise ??= (async () => {
+    const db = await database();
+    await initializeDatabase();
+    const catalog = await loadUsdaCatalog();
+    await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await seedUsdaFoods(db, catalog); }));
+  })().catch((error) => { foodCatalogPromise = null; throw error; });
+  return foodCatalogPromise;
+}
+
+export async function searchFoodCatalog(options: FoodSearchOptions): Promise<Food[]> { return searchFoodsIn(await database(), options); }
+export async function listRecentFoods(limit = 12): Promise<Food[]> { return listRecentFoodsIn(await database(), limit); }
+export async function getFoodById(id: string): Promise<Food | null> { return getFoodIn(await database(), id); }
+export async function listFoodLog(day: string): Promise<FoodLogEntry[]> { return listFoodEntriesIn(await database(), day); }
+
+export async function createCustomFood(input: CustomFoodInput): Promise<Food> {
+  const db = await database(); const id = makeId(); const at = now();
+  let created!: Food;
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    created = await insertCustomFood(db, input, null, id, at);
+  }));
+  return created;
+}
+
+/** Keeps a branded food on the phone once it is picked, so it can be found and logged again offline. */
+export async function keepBrandedFood(food: BrandedFood): Promise<Food> {
+  const db = await database(); const at = now();
+  let saved!: Food;
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { saved = await saveBrandedFood(db, food, at); }));
+  return saved;
+}
+
+export async function archiveFood(id: string): Promise<void> {
+  const db = await database(); const at = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    await archiveCustomFood(db, id, at);
+  }));
+}
+
+export async function logFoodEntry(input: { food: Food; quantity: number; meal: Meal; day: string }): Promise<FoodLogEntry> {
+  const db = await database(); const id = makeId(); const at = now();
+  let entry!: FoodLogEntry;
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    entry = await logFoodIn(db, { ...input, id, at, ownerId: null });
+  }));
+  return entry;
+}
+
+export async function deleteFoodEntry(id: string): Promise<void> {
+  const db = await database(); const at = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    await softDeleteEntry(db, id, at);
+  }));
+}
+
+export async function undoDeleteFoodEntry(id: string): Promise<void> {
+  const db = await database(); const at = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    await restoreEntry(db, id, at);
+  }));
 }

@@ -197,7 +197,7 @@ The proof-of-value reviews may be initiated manually while their content and ton
 
 ## In-app Coach chat and memory
 
-Coach chat is an opt-in conversational surface inside the existing Coach tab. Messages are written to SQLite before network work begins, remain readable offline, and sync to owner-scoped Supabase tables. The configured LLM provider and Langfuse receive chat text when a user sends a message; this can include sensitive goals, constraints, and injury details. The app must disclose that transfer before consent. Provider keys and Langfuse secrets remain server-side.
+Coach chat is an opt-in conversational surface inside the Coach screen (opened from Settings → Coach). **Chat is currently turned off** (`CHAT_ENABLED` in `app/(tabs)/coach.tsx`); its code, saved history, and memories are kept, and reviews and recommendations still work. The rest of this section describes chat when it is on. Messages are written to SQLite before network work begins, remain readable offline, and sync to owner-scoped Supabase tables. The configured LLM provider and Langfuse receive chat text when a user sends a message; this can include sensitive goals, constraints, and injury details. The app must disclose that transfer before consent. Provider keys and Langfuse secrets remain server-side.
 
 Coach uses three memory layers: the current session, user-editable durable facts, and episodic summaries with follow-up threads. The model proposes bounded operations; WorkoutPal validates and applies them locally in a transaction. Users can inspect, edit, undo, forget, resolve, delete individual sessions, or clear synchronized chat history. Memory is never required for workout logging, and disabling or losing connectivity must not block local workouts.
 

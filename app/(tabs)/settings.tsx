@@ -60,6 +60,7 @@ export default function Settings() {
   return (
     <Screen>
       <ScrollView
+        testID="settings-scroll"
         contentContainerStyle={styles.content}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
@@ -120,6 +121,22 @@ export default function Settings() {
           </View>
         </Card>
         <Text style={[styles.section, { color: t.secondary }]}>COACH</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open Coach"
+          testID="open-coach"
+          onPress={() => router.push("/coach")}
+        >
+          <Card style={{ ...styles.coachRow, marginBottom: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: t.text }]}>Coach</Text>
+              <Text style={{ color: t.secondary, marginTop: 3 }}>
+                Weekly reviews and routine recommendations
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color={t.secondary} />
+          </Card>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open My Goals"

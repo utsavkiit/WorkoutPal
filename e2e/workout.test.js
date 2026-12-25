@@ -20,6 +20,13 @@ async function startAndLogSet() {
   await element(by.text('Skip')).tap();
 }
 
+// Coach no longer has a tab; it is opened from Settings.
+async function openCoach() {
+  await element(by.id('tab-settings')).tap();
+  await waitFor(element(by.id('open-coach'))).toBeVisible().whileElement(by.id('settings-scroll')).scroll(200, 'down');
+  await element(by.id('open-coach')).tap();
+}
+
 async function openHistory(name = 'Quick Workout') {
   await element(by.id('tab-history')).tap();
   await visible(element(by.text(name)));
@@ -91,8 +98,7 @@ describe('Local workout persistence', () => {
   });
 
   it('accepts a Coach routine and starts its saved workout', async () => {
-    await element(by.id('tab-coach')).tap();
-    await element(by.id('coach-reviews-tab')).tap();
+    await openCoach();
     await visible(element(by.label('Review routine recommendation: Coach Full Body')));
     await element(by.label('Review routine recommendation: Coach Full Body')).tap();
     await visible(element(by.text('Recommended routine')));
@@ -153,8 +159,7 @@ describe('Local workout persistence', () => {
   });
 
   it('builds a manual weekly plan and keeps a replacement scheduled for next week', async () => {
-    await element(by.id('tab-coach')).tap();
-    await element(by.id('coach-reviews-tab')).tap();
+    await openCoach();
     await element(by.label('Review routine recommendation: Coach Full Body')).tap();
     await element(by.text('Accept and add routine')).tap();
     await waitFor(element(by.text('View saved workouts'))).toBeVisible().whileElement(by.id('routine-proposal-scroll')).scroll(250, 'down');
@@ -185,8 +190,7 @@ describe('Local workout persistence', () => {
 
   it('credits a Saved workout toward the weekly total without advancing plan days', async () => {
     // Accept the Coach routine so a saved workout exists.
-    await element(by.id('tab-coach')).tap();
-    await element(by.id('coach-reviews-tab')).tap();
+    await openCoach();
     await visible(element(by.label('Review routine recommendation: Coach Full Body')));
     await element(by.label('Review routine recommendation: Coach Full Body')).tap();
     await visible(element(by.text('Recommended routine')));
@@ -235,21 +239,6 @@ describe('Local workout persistence', () => {
     // Day 1 completes and Day 2 becomes next, while the weekly count stays honest.
     await waitFor(element(by.id('start-plan-day-2'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(600, 'up');
     await expect(element(by.text('1 of 4 workouts completed this week'))).toBeVisible();
-  });
-
-  it('chats with Coach, saves a memory, and deletes it offline-first', async () => {
-    await element(by.id('tab-coach')).tap();
-    await visible(element(by.id('coach-chat-input')));
-    await element(by.id('coach-chat-input')).replaceText('I prefer short workouts');
-    await element(by.id('coach-chat-send')).tap();
-    await visible(element(by.text('I saved that preference for your next workout.')));
-    await visible(element(by.text('Saved · Undo')));
-    await element(by.label('Open what Coach knows')).tap();
-    await visible(element(by.text('I prefer short workouts')));
-    await element(by.id('delete-coach-memory')).tap();
-    await visible(element(by.text('Forget this memory?')));
-    await element(by.text('Forget')).tap();
-    await expect(element(by.text('I prefer short workouts'))).not.toExist();
   });
 
   it('renders personalized insights with evidence, charts, and reversible Not useful', async () => {
@@ -317,5 +306,112 @@ describe('Local workout persistence', () => {
     await expect(element(by.id('home-weekly-progress'))).toHaveText('1 workout completed this week');
     await waitFor(element(by.text('Recent workouts'))).toBeVisible().whileElement(by.id('home-feed')).scroll(400, 'down');
     await expect(element(by.text('Quick Workout'))).toBeVisible();
+  });
+
+  it('replaces the Coach tab with Food and keeps Coach reviews, without chat, in Settings', async () => {
+    await expect(element(by.id('tab-food'))).toBeVisible();
+    await expect(element(by.id('tab-coach'))).not.toExist();
+    await openCoach();
+    await visible(element(by.text('WEEKLY REVIEW')));
+    await expect(element(by.id('coach-chat-input'))).not.toExist();
+    await expect(element(by.text('Chat'))).not.toExist();
+  });
+
+  it('logs a USDA food by servings and grams, deletes with undo, and survives restart', async () => {
+    await element(by.id('tab-food')).tap();
+    await visible(element(by.id('screen-food-title')));
+    await expect(element(by.id('food-total-calories'))).toHaveText('0 kcal');
+    await element(by.id('add-food-breakfast')).tap();
+    await element(by.id('food-search')).replaceText('bananas raw');
+    await visible(element(by.label('Select Bananas, raw')));
+    await element(by.label('Select Bananas, raw')).tap();
+    await visible(element(by.id('log-food')));
+    await element(by.id('food-quantity')).replaceText('2');
+    await expect(element(by.id('log-food-calories'))).toHaveText('401 kcal');
+    await element(by.id('food-unit-grams')).tap();
+    await element(by.id('food-quantity')).replaceText('225');
+    await expect(element(by.id('log-food-calories'))).toHaveText('200 kcal');
+    await element(by.id('log-food')).tap();
+    await visible(element(by.id('screen-food-title')));
+    await expect(element(by.id('food-total-calories'))).toHaveText('200 kcal');
+    await expect(element(by.text('Bananas, raw'))).toBeVisible();
+
+    await device.terminateApp();
+    await launch();
+    await element(by.id('tab-food')).tap();
+    await expect(element(by.id('food-total-calories'))).toHaveText('200 kcal');
+
+    await element(by.label('Delete Bananas, raw')).tap();
+    await expect(element(by.id('food-total-calories'))).toHaveText('0 kcal');
+    await element(by.id('undo-delete-food')).tap();
+    await expect(element(by.id('food-total-calories'))).toHaveText('200 kcal');
+    await element(by.id('food-prev-day')).tap();
+    await expect(element(by.id('food-total-calories'))).toHaveText('0 kcal');
+  });
+
+  it('creates a custom food, validates input, logs it, and finds it under My foods after restart', async () => {
+    await element(by.id('tab-food')).tap();
+    await element(by.id('add-food')).tap();
+    await element(by.id('create-custom-food')).tap();
+    await element(by.id('save-custom-food')).tap();
+    await visible(element(by.id('custom-food-error')));
+    await element(by.id('custom-food-name')).replaceText('Protein shake');
+    await element(by.id('custom-food-calories')).replaceText('160');
+    await element(by.id('custom-food-form')).scrollTo('bottom', 0.5, 0.3);
+    await element(by.id('custom-food-protein')).replaceText('30');
+    await element(by.id('custom-food-carbs')).replaceText('4');
+    await element(by.id('custom-food-fat')).replaceText('3');
+    await element(by.id('save-custom-food')).tap();
+    await visible(element(by.id('log-food')));
+    await expect(element(by.id('log-food-name'))).toHaveText('Protein shake');
+    await element(by.id('food-meal-snack')).tap();
+    await element(by.id('log-food')).tap();
+    await visible(element(by.id('screen-food-title')));
+    await expect(element(by.id('food-total-calories'))).toHaveText('160 kcal');
+    await expect(element(by.id('food-total-protein'))).toHaveText('30 g');
+
+    await device.terminateApp();
+    await launch();
+    await element(by.id('tab-food')).tap();
+    await expect(element(by.id('food-total-calories'))).toHaveText('160 kcal');
+    await element(by.id('add-food')).tap();
+    await element(by.id('food-scope-custom')).tap();
+    await visible(element(by.label('Select Protein shake')));
+    await element(by.label('Select Protein shake')).tap();
+    await visible(element(by.id('delete-custom-food')));
+  });
+
+  it('finds a brand online, logs it, and keeps it on the phone after restart', async () => {
+    await element(by.id('tab-food')).tap();
+    await element(by.id('add-food-snack')).tap();
+    await visible(element(by.id('create-custom-food')));
+    await element(by.id('food-search')).replaceText('trailhouse');
+    await visible(element(by.id('search-brands')));
+    await element(by.id('search-brands')).tap();
+    await visible(element(by.label('Select Test Oat Bar, Honey')));
+    await element(by.label('Select Test Oat Bar, Honey')).tap();
+    await visible(element(by.id('log-food')));
+    await expect(element(by.id('log-food-brand'))).toHaveText('Trailhouse');
+    await element(by.id('food-quantity')).replaceText('2');
+    await expect(element(by.id('log-food-calories'))).toHaveText('360 kcal');
+    await element(by.id('log-food')).tap();
+    await visible(element(by.id('screen-food-title')));
+    await expect(element(by.id('food-total-calories'))).toHaveText('360 kcal');
+
+    await device.terminateApp();
+    await launch();
+    await element(by.id('tab-food')).tap();
+    await expect(element(by.id('food-total-calories'))).toHaveText('360 kcal');
+    // "All foods" only searches the phone, so finding it here proves it was saved.
+    await element(by.id('add-food')).tap();
+    await element(by.id('food-search')).replaceText('trailhouse');
+    await visible(element(by.label('Select Test Oat Bar, Honey')));
+    await expect(element(by.label('Select Trailhouse Oat Drink'))).not.toExist();
+
+    // A failed lookup says so and offers a retry.
+    await element(by.id('food-scope-branded')).tap();
+    await element(by.id('food-search')).replaceText('offline test');
+    await visible(element(by.id('brand-search-error')));
+    await visible(element(by.id('brand-search-retry')));
   });
 });

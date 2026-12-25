@@ -447,3 +447,8 @@ entrypoint = "./functions/coach-chat-replay/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/coach-plan/index.ts"
+
+[functions.food-brands]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/food-brands/index.ts"
