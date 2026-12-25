@@ -1,5 +1,7 @@
 import React from "react";
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { display } from "../src/typography";
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { Text } from "../src/components/Text";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Screen } from "../src/components/ui";
@@ -47,8 +49,8 @@ export default function Insights() {
           onPress={applyNew}
           style={[styles.newBanner, { backgroundColor: t.elevated, borderColor: t.accent }]}
         >
-          <Ionicons name="sparkles" size={16} color={t.accentDark} />
-          <Text style={[styles.newBannerText, { color: t.accentDark }]}>New insights available</Text>
+          <Ionicons name="sparkles" size={16} color={t.text} />
+          <Text style={[styles.newBannerText, { color: t.text }]}>New insights available</Text>
         </Pressable>
       ) : null}
     </View>
@@ -69,7 +71,7 @@ export default function Insights() {
           <Text style={[styles.emptyTitle, { color: t.text }]}>Couldn't load insights</Text>
           <Text style={[styles.emptyBody, { color: t.secondary }]}>{error}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Retry loading insights" onPress={() => void reload().catch(() => {})} style={styles.retry}>
-            <Text style={[styles.retryText, { color: t.accentDark }]}>Retry</Text>
+            <Text style={[styles.retryText, { color: t.text }]}>Retry</Text>
           </Pressable>
         </View>
       );
@@ -108,7 +110,7 @@ const styles = StyleSheet.create({
   content: { padding: 20, paddingBottom: 120 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 },
   back: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 24, fontWeight: "900" },
+  title: { ...display(24) },
   newBanner: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 12 },
   newBannerText: { fontSize: 14, fontWeight: "800" },
   center: { alignItems: "center", paddingVertical: 40, gap: 8 },

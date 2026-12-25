@@ -4,7 +4,7 @@ const visible = async (target) => waitFor(target).toBeVisible().withTimeout(1500
 
 async function launch() {
   await device.launchApp({ newInstance: true, permissions: { notifications: 'NO' } });
-  await visible(element(by.id('screen-home-title')));
+  await visible(element(by.id('screen-today-title')));
 }
 
 async function startAndLogSet() {
@@ -20,15 +20,15 @@ async function startAndLogSet() {
   await element(by.text('Skip')).tap();
 }
 
-// Coach no longer has a tab; it is opened from Settings.
+// Coach has no tab; its reviews open from Progress.
 async function openCoach() {
-  await element(by.id('tab-settings')).tap();
-  await waitFor(element(by.id('open-coach'))).toBeVisible().whileElement(by.id('settings-scroll')).scroll(200, 'down');
+  await element(by.id('tab-progress')).tap();
+  await visible(element(by.id('open-coach')));
   await element(by.id('open-coach')).tap();
 }
 
 async function openHistory(name = 'Quick Workout') {
-  await element(by.id('tab-history')).tap();
+  await element(by.id('tab-progress')).tap();
   await visible(element(by.text(name)));
   await element(by.text(name)).tap();
   await visible(element(by.text('Workout details')));
@@ -120,8 +120,8 @@ describe('Local workout persistence', () => {
   });
 
   it('adopts a weekly plan, resumes it after restart, and advances only after completion', async () => {
-    await element(by.id('tab-plan')).tap();
-    await visible(element(by.text('Recommendation history')));
+    await element(by.id('tab-train')).tap();
+    await waitFor(element(by.text('Recommendation history'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(200, 'down');
     await element(by.text('Recommendation history')).tap();
     await element(by.text('View recommendation')).tap();
     await waitFor(element(by.id('accept-weekly-plan'))).toBeVisible().whileElement(by.id('plan-recommendation-scroll')).scroll(300, 'down');
@@ -142,18 +142,18 @@ describe('Local workout persistence', () => {
     await element(by.label('Complete set')).tap();
     await element(by.text('Skip')).tap();
     await element(by.id('finish-workout')).tap();
-    await element(by.id('tab-plan')).tap();
+    await element(by.id('tab-train')).tap();
     await visible(element(by.text('1 of 3 workouts completed this week')));
     await device.terminateApp();
     await launch();
     await visible(element(by.text('1 of 3 planned workouts completed')));
     await expect(element(by.id('start-next-workout'))).toBeVisible();
     await expect(element(by.id('resume-workout'))).not.toExist();
-    await element(by.id('tab-history')).tap();
+    await element(by.id('tab-progress')).tap();
     await openHistory('Strength 1');
     await element(by.label('Delete workout')).tap();
     await element(by.text('Delete')).tap();
-    await element(by.id('tab-plan')).tap();
+    await element(by.id('tab-train')).tap();
     await visible(element(by.text('0 of 3 workouts completed this week')));
     await expect(element(by.id('start-plan-day-1'))).toBeVisible();
   });
@@ -165,7 +165,7 @@ describe('Local workout persistence', () => {
     await waitFor(element(by.text('View saved workouts'))).toBeVisible().whileElement(by.id('routine-proposal-scroll')).scroll(250, 'down');
     await element(by.text('View saved workouts')).tap();
     await visible(element(by.text('Saved workouts')));
-    await element(by.text('Back to Plan')).tap();
+    await element(by.text('Back to Train')).tap();
     await element(by.id('build-weekly-plan')).tap();
     await element(by.id('plan-name')).replaceText('My strength week');
     await element(by.id('plan-name')).tapReturnKey();
@@ -200,7 +200,7 @@ describe('Local workout persistence', () => {
     await visible(element(by.text('Saved workouts')));
 
     // Build a four-day plan from that routine.
-    await element(by.text('Back to Plan')).tap();
+    await element(by.text('Back to Train')).tap();
     await element(by.id('build-weekly-plan')).tap();
     await element(by.id('plan-name')).replaceText('Four day week');
     await element(by.id('plan-name')).tapReturnKey();
@@ -211,9 +211,10 @@ describe('Local workout persistence', () => {
     await waitFor(element(by.id('save-weekly-plan'))).toBeVisible().whileElement(by.id('plan-builder-scroll')).scroll(300, 'down');
     await element(by.id('save-weekly-plan')).tap();
     await visible(element(by.text('0 of 4 workouts completed this week')));
+    await expect(element(by.text('Full')).atIndex(0)).toExist();
 
     // Complete a Saved workout launched outside a plan day.
-    await element(by.id('tab-home')).tap();
+    await element(by.id('tab-today')).tap();
     await element(by.label('Choose a workout')).tap();
     await visible(element(by.text('Saved workouts')));
     await element(by.label('Routine options for Coach Full Body')).tap();
@@ -227,7 +228,7 @@ describe('Local workout persistence', () => {
     await element(by.id('finish-workout')).tap();
 
     // The weekly total credits it, but no specific day is complete.
-    await element(by.id('tab-plan')).tap();
+    await element(by.id('tab-train')).tap();
     await visible(element(by.text('1 of 4 workouts completed this week')));
     await expect(element(by.id('start-plan-day-1'))).toBeVisible();
     await waitFor(element(by.text('Link to a plan day'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(500, 'down');
@@ -238,44 +239,44 @@ describe('Local workout persistence', () => {
 
     // Day 1 completes and Day 2 becomes next, while the weekly count stays honest.
     await waitFor(element(by.id('start-plan-day-2'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(600, 'up');
-    await expect(element(by.text('1 of 4 workouts completed this week'))).toBeVisible();
+    // The count sits above the week bar, so it can still be off screen here.
+    await waitFor(element(by.text('1 of 4 workouts completed this week'))).toBeVisible().whileElement(by.id('weekly-plan-scroll')).scroll(200, 'up');
   });
 
   it('renders personalized insights with evidence, charts, and reversible Not useful', async () => {
-    await visible(element(by.text('Your insights')));
+    // Today shows only the newest unread insight, as one line.
+    await waitFor(element(by.id('today-insight'))).toBeVisible().whileElement(by.id('today-scroll')).scroll(200, 'down');
+    await element(by.id('today-insight')).tap();
+    await visible(element(by.id('screen-insights-title')));
     await visible(element(by.text('Your back squat is getting heavier')));
     await visible(element(by.text('Back squat progression')));
     await visible(element(by.text('25 lb')));
 
     // Evidence stays collapsed until requested. The card can start below the
     // fold on a small simulator, so reveal the control before tapping.
-    await waitFor(element(by.text('Show evidence')).atIndex(0)).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
+    await waitFor(element(by.text('Show evidence')).atIndex(0)).toBeVisible().whileElement(by.id('insights-feed')).scroll(200, 'down');
     await element(by.text('Show evidence')).atIndex(0).tap();
     await visible(element(by.text('Hide evidence')));
-    await waitFor(element(by.text('exercise: Back Squat'))).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
+    await waitFor(element(by.text('exercise: Back Squat'))).toBeVisible().whileElement(by.id('insights-feed')).scroll(200, 'down');
     // Array evidence stays intact and renders as a compact comma-joined list.
-    await waitFor(element(by.text('session ids: 11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222'))).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
+    await waitFor(element(by.text('session ids: 11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222'))).toBeVisible().whileElement(by.id('insights-feed')).scroll(200, 'down');
 
     // Not useful is acknowledged and reversible inline.
-    await waitFor(element(by.text('Not useful')).atIndex(0)).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'down');
+    await waitFor(element(by.text('Not useful')).atIndex(0)).toBeVisible().whileElement(by.id('insights-feed')).scroll(200, 'down');
     await element(by.text('Not useful')).atIndex(0).tap();
     await visible(element(by.text('Hidden from your feed')));
     await element(by.text('Undo')).atIndex(0).tap();
-    await waitFor(element(by.text('Your back squat is getting heavier'))).toBeVisible().whileElement(by.id('home-feed')).scroll(200, 'up');
+    await waitFor(element(by.text('Your back squat is getting heavier'))).toBeVisible().whileElement(by.id('insights-feed')).scroll(200, 'up');
 
-    // Workout controls stay reachable with the feed present.
-    await waitFor(element(by.id('start-empty-workout'))).toBeVisible().whileElement(by.id('home-feed')).scroll(300, 'up');
-    await expect(element(by.id('start-empty-workout'))).toBeVisible();
-
-    // The bounded Home preview opens the full, paginated insights feed.
-    await waitFor(element(by.id('view-all-insights'))).toBeVisible().whileElement(by.id('home-feed')).scroll(800, 'down');
+    // Reading it clears the line on Today; Progress keeps the way back in.
+    await waitFor(element(by.id('screen-insights-title'))).toBeVisible().whileElement(by.id('insights-feed')).scroll(500, 'up');
+    await element(by.label('Back')).tap();
+    await waitFor(element(by.id('today-insight'))).not.toExist().withTimeout(5000);
+    await element(by.id('tab-progress')).tap();
     await element(by.id('view-all-insights')).tap();
     await visible(element(by.id('screen-insights-title')));
     await element(by.label('Back')).tap();
-    // Home deliberately preserves the reader's scroll position, so scroll back
-    // to the top heading rather than assuming it is already on screen.
-    await waitFor(element(by.id('screen-home-title'))).toBeVisible().whileElement(by.id('home-feed')).scroll(500, 'up');
-    await expect(element(by.id('screen-home-title'))).toBeVisible();
+    await visible(element(by.id('screen-progress-title')));
   });
 
   it('keeps workout logging working alongside the insights feed', async () => {
@@ -289,32 +290,54 @@ describe('Local workout persistence', () => {
     await element(by.label('Complete set')).atIndex(0).tap();
     await element(by.text('Skip')).tap();
     await element(by.id('finish-workout')).tap();
-    await element(by.id('tab-history')).tap();
+    await element(by.id('tab-progress')).tap();
     await openHistory();
     await assertLoggedSet();
   });
 
-  it('populates This week and Recent workouts on Home after finishing', async () => {
+  it('updates This week on Today and the workout list on Progress after finishing', async () => {
     await startAndLogSet();
     await element(by.id('finish-workout')).tap();
-    // Finishing lands on History; Home is the regression surface.
-    await element(by.id('tab-home')).tap();
+    // Finishing lands on Progress; Today is the regression surface.
+    await element(by.id('tab-today')).tap();
 
     // Regression: a slow or failed history hydration used to leave the strip on
     // "Loading…" and the recent list empty forever.
     await visible(element(by.id('home-weekly-progress')));
     await expect(element(by.id('home-weekly-progress'))).toHaveText('1 workout completed this week');
-    await waitFor(element(by.text('Recent workouts'))).toBeVisible().whileElement(by.id('home-feed')).scroll(400, 'down');
+    await element(by.id('tab-progress')).tap();
     await expect(element(by.text('Quick Workout'))).toBeVisible();
   });
 
-  it('replaces the Coach tab with Food and keeps Coach reviews, without chat, in Settings', async () => {
-    await expect(element(by.id('tab-food'))).toBeVisible();
-    await expect(element(by.id('tab-coach'))).not.toExist();
+  it('has four tabs, with Settings on Today and Coach reviews, without chat, on Progress', async () => {
+    for (const tab of ['today', 'train', 'food', 'progress']) await expect(element(by.id(`tab-${tab}`))).toBeVisible();
+    await expect(element(by.id('tab-settings'))).not.toExist();
+    await element(by.id('open-settings')).tap();
+    await visible(element(by.id('screen-settings-title')));
+    await element(by.label('Weight unit kg')).tap();
+    await element(by.label('Back')).tap();
+    await visible(element(by.id('screen-today-title')));
     await openCoach();
     await visible(element(by.text('WEEKLY REVIEW')));
     await expect(element(by.id('coach-chat-input'))).not.toExist();
     await expect(element(by.text('Chat'))).not.toExist();
+    await element(by.label('Back')).tap();
+    await visible(element(by.id('screen-progress-title')));
+  });
+
+  it('adds food from Today and shows the new total there', async () => {
+    await expect(element(by.id('today-calories'))).toHaveText('0');
+    await waitFor(element(by.id('today-add-food'))).toBeVisible().whileElement(by.id('today-scroll')).scroll(200, 'down');
+    await element(by.id('today-add-food')).tap();
+    await element(by.id('food-search')).replaceText('bananas raw');
+    await visible(element(by.label('Select Bananas, raw')));
+    await element(by.label('Select Bananas, raw')).tap();
+    await visible(element(by.id('log-food')));
+    await element(by.id('food-unit-grams')).tap();
+    await element(by.id('food-quantity')).replaceText('225');
+    await element(by.id('log-food')).tap();
+    await visible(element(by.id('today-calories')));
+    await expect(element(by.id('today-calories'))).toHaveText('200');
   });
 
   it('logs a USDA food by servings and grams, deletes with undo, and survives restart', async () => {

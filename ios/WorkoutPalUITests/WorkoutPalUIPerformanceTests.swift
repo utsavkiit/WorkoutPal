@@ -26,7 +26,7 @@ final class WorkoutPalUIPerformanceTests: XCTestCase {
     if app.state != .notRunning { app.terminate() }
     setLaunchArguments(reset: reset)
     app.launch()
-    XCTAssertTrue(app.staticTexts["screen-workout-title"].waitForExistence(timeout: 20))
+    XCTAssertTrue(app.staticTexts["screen-today-title"].waitForExistence(timeout: 20))
   }
 
   @MainActor
@@ -154,19 +154,19 @@ final class WorkoutPalUIPerformanceTests: XCTestCase {
         self.setLaunchArguments(reset: false)
       },
       action: { self.app.launch() },
-      waitForResult: { self.waitUntil(timeout: 12) { self.app.staticTexts["screen-workout-title"].exists } }
+      waitForResult: { self.waitUntil(timeout: 12) { self.app.staticTexts["screen-today-title"].exists } }
     )
   }
 
   @MainActor
   func testPrimaryTabTransitionResponsiveness() throws {
     assertLatency(
-      "workout-to-routines-tab",
+      "today-to-train-tab",
       medianBudget: 0.8,
       worstBudget: 1.6,
       prepare: { self.launch() },
-      action: { self.app.buttons["tab-plan"].tap() },
-      waitForResult: { self.waitUntil(timeout: 5) { self.app.staticTexts["screen-plan-title"].exists } }
+      action: { self.app.buttons["tab-train"].tap() },
+      waitForResult: { self.waitUntil(timeout: 5) { self.app.staticTexts["screen-train-title"].exists } }
     )
   }
 
@@ -248,7 +248,7 @@ final class WorkoutPalUIPerformanceTests: XCTestCase {
         self.makeHittable(self.app.buttons["finish-workout-footer"])
       },
       action: { self.app.buttons["finish-workout-footer"].tap() },
-      waitForResult: { self.waitUntil(timeout: 8) { self.app.staticTexts["screen-history-title"].exists } }
+      waitForResult: { self.waitUntil(timeout: 8) { self.app.staticTexts["screen-progress-title"].exists } }
     )
   }
 

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { display } from '../../src/typography';
+import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../src/components/Text';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, PrimaryButton, Screen } from '../../src/components/ui';
@@ -77,7 +79,7 @@ export default function AddFood() {
         <View style={styles.searchBlock}>
           <TextInput testID="food-search" accessibilityLabel="Search foods" value={query} onChangeText={setQuery} placeholder={scope === 'branded' ? 'Search US brands' : 'Search foods'} placeholderTextColor={t.secondary} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" returnKeyType="search" style={[styles.input, { color: t.text, backgroundColor: t.input }]} />
           <View style={styles.chips}>
-            {SCOPES.map(([value, label]) => <Pressable key={value} testID={`food-scope-${value}`} accessibilityRole="button" accessibilityState={{ selected: scope === value }} onPress={() => setScope(value)} style={[styles.chip, { backgroundColor: scope === value ? t.accent : t.elevated }]}><Text style={{ color: scope === value ? '#07150C' : t.text, fontWeight: '700' }}>{label}</Text></Pressable>)}
+            {SCOPES.map(([value, label]) => <Pressable key={value} testID={`food-scope-${value}`} accessibilityRole="button" accessibilityState={{ selected: scope === value }} onPress={() => setScope(value)} style={[styles.chip, { backgroundColor: scope === value ? t.accent : t.elevated }]}><Text style={{ color: scope === value ? t.onAccent : t.text, fontWeight: '700' }}>{label}</Text></Pressable>)}
           </View>
         </View>
         {catalog === 'loading' ? <View style={styles.center}><ActivityIndicator color={t.accent} /><Text style={[styles.hint, { color: t.secondary }]}>Preparing the USDA food database…</Text></View>
@@ -119,12 +121,12 @@ function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: 
     <Text testID="log-food-name" style={[styles.foodTitle, { color: t.text }]}>{food.name}</Text>
     {food.brand && <Text testID="log-food-brand" style={[styles.sub, { color: t.secondary }]}>{food.brand}</Text>}
     <Text style={[styles.sub, { color: t.secondary }]}>1 serving = {food.servingLabel} · {formatKcal(food.calories)} kcal</Text>
-    {canGrams && <View style={styles.chips}>{(['servings', 'grams'] as const).map(value => <Pressable key={value} testID={`food-unit-${value}`} accessibilityRole="button" accessibilityState={{ selected: unit === value }} onPress={() => switchUnit(value)} style={[styles.chip, { backgroundColor: unit === value ? t.accent : t.elevated }]}><Text style={{ color: unit === value ? '#07150C' : t.text, fontWeight: '700' }}>{value === 'servings' ? 'Servings' : 'Grams'}</Text></Pressable>)}</View>}
+    {canGrams && <View style={styles.chips}>{(['servings', 'grams'] as const).map(value => <Pressable key={value} testID={`food-unit-${value}`} accessibilityRole="button" accessibilityState={{ selected: unit === value }} onPress={() => switchUnit(value)} style={[styles.chip, { backgroundColor: unit === value ? t.accent : t.elevated }]}><Text style={{ color: unit === value ? t.onAccent : t.text, fontWeight: '700' }}>{value === 'servings' ? 'Servings' : 'Grams'}</Text></Pressable>)}</View>}
     <Text style={[styles.label, { color: t.secondary }]}>{unit === 'grams' ? 'AMOUNT (G)' : 'NUMBER OF SERVINGS'}</Text>
     <TextInput testID="food-quantity" accessibilityLabel="Amount" value={raw} onChangeText={setRaw} keyboardType="decimal-pad" selectTextOnFocus style={[styles.input, { color: t.text, backgroundColor: t.input }]} />
     {servings === null && <Text style={{ color: t.danger }}>Enter an amount greater than zero.</Text>}
     <Text style={[styles.label, { color: t.secondary }]}>MEAL</Text>
-    <View style={styles.chips}>{MEALS.map(value => <Pressable key={value} testID={`food-meal-${value}`} accessibilityRole="button" accessibilityState={{ selected: meal === value }} onPress={() => setMeal(value)} style={[styles.chip, { backgroundColor: meal === value ? t.accent : t.elevated }]}><Text style={{ color: meal === value ? '#07150C' : t.text, fontWeight: '700' }}>{MEAL_LABELS[value]}</Text></Pressable>)}</View>
+    <View style={styles.chips}>{MEALS.map(value => <Pressable key={value} testID={`food-meal-${value}`} accessibilityRole="button" accessibilityState={{ selected: meal === value }} onPress={() => setMeal(value)} style={[styles.chip, { backgroundColor: meal === value ? t.accent : t.elevated }]}><Text style={{ color: meal === value ? t.onAccent : t.text, fontWeight: '700' }}>{MEAL_LABELS[value]}</Text></Pressable>)}</View>
     <Card>
       <Text testID="log-food-calories" style={[styles.kcal, { color: t.text, fontSize: 28 }]}>{preview ? formatKcal(preview.calories) : '–'}<Text style={[styles.sub, { color: t.secondary }]}> kcal</Text></Text>
       <Text style={[styles.sub, { color: t.secondary, marginTop: 4 }]}>{preview ? `Protein ${formatMacro(preview.proteinG)} g · Carbs ${formatMacro(preview.carbsG)} g · Fat ${formatMacro(preview.fatG)} g` : 'Nutrition appears once the amount is valid.'}</Text>
@@ -186,5 +188,5 @@ const styles = StyleSheet.create({
   form: { padding: 20, paddingBottom: 40, gap: 12 },
   /** Pinned below the form so the action stays above the keyboard. */
   footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, gap: 8 },
-  foodTitle: { fontSize: 24, fontWeight: '900' },
+  foodTitle: { ...display(24) },
 });

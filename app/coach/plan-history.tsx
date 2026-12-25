@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView, Text } from "react-native";
+import { display } from "../../src/typography";
+import { Alert, ScrollView } from "react-native";
+import { Text } from "../../src/components/Text";
 import { useRouter } from "expo-router";
 import { Screen, Card, PrimaryButton } from "../../src/components/ui";
 import { listPlanRuns, listPlanDecisions } from "../../src/data/database";
@@ -26,7 +28,7 @@ export default function PlanHistory() {
       <ScrollView
         contentContainerStyle={{ padding: 20, paddingBottom: 90, gap: 14 }}
       >
-        <Text style={{ fontSize: 28, fontWeight: "900", color: t.text }}>
+        <Text style={{ ...display(28), color: t.text }}>
           Plan recommendations
         </Text>
         {!runs.length && (

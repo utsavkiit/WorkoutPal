@@ -1,24 +1,17 @@
 import React, { useEffect, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../src/components/Text";
 import { Ionicons } from "@expo/vector-icons";
-import { Card, PrimaryButton, Screen } from "../../src/components/ui";
-import { savePreferences } from "../../src/data/database";
+import { Card, IconButton, ListRow, PrimaryButton, Screen, ScreenTitle } from "../src/components/ui";
+import { savePreferences } from "../src/data/database";
 import {
   isSupabaseConfigured,
   sendMagicLink,
   supabase,
-} from "../../src/data/supabase";
-import { useApp } from "../../src/context/AppContext";
-import { WeightUnit } from "../../src/types";
-import { useTheme } from "../../src/theme";
+} from "../src/data/supabase";
+import { useApp } from "../src/context/AppContext";
+import { WeightUnit } from "../src/types";
+import { useTheme } from "../src/theme";
 import { useRouter } from "expo-router";
 
 export default function Settings() {
@@ -65,13 +58,9 @@ export default function Settings() {
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
       >
-        <Text
-          testID="screen-settings-title"
-          style={[styles.title, { color: t.text }]}
-        >
-          Settings
-        </Text>
-        <Text style={[styles.section, { color: t.secondary }]}>TRAINING</Text>
+        <IconButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
+        <ScreenTitle testID="screen-settings-title" title="Settings" style={styles.title} />
+        <Text style={[styles.section, { color: t.secondary }]}>Training</Text>
         <Card>
           <Text style={[styles.label, { color: t.text }]}>Weight unit</Text>
           <View style={styles.segment}>
@@ -92,7 +81,7 @@ export default function Settings() {
               >
                 <Text
                   style={{
-                    color: unit === value ? "#07150C" : t.text,
+                    color: unit === value ? t.onAccent : t.text,
                     fontSize: 16,
                     fontWeight: "800",
                   }}
@@ -120,39 +109,11 @@ export default function Settings() {
             <Text style={{ color: t.secondary }}>seconds</Text>
           </View>
         </Card>
-        <Text style={[styles.section, { color: t.secondary }]}>COACH</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open Coach"
-          testID="open-coach"
-          onPress={() => router.push("/coach")}
-        >
-          <Card style={{ ...styles.coachRow, marginBottom: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.label, { color: t.text }]}>Coach</Text>
-              <Text style={{ color: t.secondary, marginTop: 3 }}>
-                Weekly reviews and routine recommendations
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={22} color={t.secondary} />
-          </Card>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open My Goals"
-          onPress={() => router.push("/coach/goals")}
-        >
-          <Card style={styles.coachRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.label, { color: t.text }]}>My Goals</Text>
-              <Text style={{ color: t.secondary, marginTop: 3 }}>
-                Goals, constraints, privacy, and weekly review settings
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={22} color={t.secondary} />
-          </Card>
-        </Pressable>
-        <Text style={[styles.section, { color: t.secondary }]}>SYNC</Text>
+        <Text style={[styles.section, { color: t.secondary }]}>Coach</Text>
+        <Card style={styles.rows}>
+          <ListRow first title="My goals" label="Open My Goals" detail="Goals, constraints, privacy and weekly reviews" onPress={() => router.push("/coach/goals")} />
+        </Card>
+        <Text style={[styles.section, { color: t.secondary }]}>Sync</Text>
         <Card>
           <View style={styles.syncRow}>
             <View
@@ -182,7 +143,7 @@ export default function Settings() {
             </View>
             {session && (
               <Pressable onPress={syncNow}>
-                <Ionicons name="sync" size={23} color={t.accentDark} />
+                <Ionicons name="sync" size={23} color={t.text} />
               </Pressable>
             )}
           </View>
@@ -228,21 +189,16 @@ export default function Settings() {
   );
 }
 const styles = StyleSheet.create({
-  content: { padding: 20, paddingBottom: 120 },
-  title: { fontSize: 32, fontWeight: "900", marginBottom: 24 },
-  section: {
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 1.2,
-    marginTop: 18,
-    marginBottom: 8,
-  },
+  content: { padding: 16, paddingBottom: 60 },
+  title: { marginTop: 12 },
+  section: { fontSize: 15, fontWeight: "600", marginTop: 20, marginBottom: 8 },
+  rows: { paddingVertical: 0 },
   label: { fontSize: 16, fontWeight: "700" },
   segment: { flexDirection: "row", gap: 8, marginTop: 12 },
   segmentButton: {
     flex: 1,
-    height: 43,
-    borderRadius: 11,
+    height: 48,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -256,13 +212,12 @@ const styles = StyleSheet.create({
   restInput: {
     width: 90,
     height: 44,
-    borderRadius: 11,
+    borderRadius: 14,
     textAlign: "center",
     fontSize: 17,
     fontWeight: "700",
   },
   syncRow: { flexDirection: "row", alignItems: "center", gap: 11 },
-  coachRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   statusDot: { width: 10, height: 10, borderRadius: 5 },
   email: { height: 50, borderRadius: 12, paddingHorizontal: 14, fontSize: 16 },
   foot: { fontSize: 13, lineHeight: 19, textAlign: "center", marginTop: 18 },

@@ -1,5 +1,7 @@
 import React, { useCallback, useState } from "react";
-import { Alert, ScrollView, Text, TextInput, View } from "react-native";
+import { display } from "../src/typography";
+import { Alert, ScrollView, View } from "react-native";
+import { Text, TextInput } from "../src/components/Text";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Card, PrimaryButton, Screen } from "../src/components/ui";
 import { listRoutines, createManualPlan } from "../src/data/database";
@@ -33,7 +35,7 @@ export default function PlanBuilder() {
     try {
       await createManualPlan(name, ids);
       refresh();
-      router.replace("/routines");
+      router.replace("/train");
     } catch (e) {
       Alert.alert("Plan not saved", (e as Error).message);
     } finally {
@@ -46,7 +48,7 @@ export default function PlanBuilder() {
         testID="plan-builder-scroll"
         contentContainerStyle={{ padding: 20, paddingBottom: 90, gap: 14 }}
       >
-        <Text style={{ fontSize: 28, fontWeight: "900", color: t.text }}>
+        <Text style={{ ...display(28), color: t.text }}>
           Build your plan
         </Text>
         <TextInput

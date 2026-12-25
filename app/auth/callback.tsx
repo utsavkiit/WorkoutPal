@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Text, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text } from '../../src/components/Text';
 import { Screen } from '../../src/components/ui';
 import { useTheme } from '../../src/theme';
 

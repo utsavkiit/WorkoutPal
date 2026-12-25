@@ -8,11 +8,13 @@
 // duplicated, and a competing separate "Up next" panel is never rendered.
 
 import React, { useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Text } from "./Text";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Card, PrimaryButton } from "./ui";
 import { useTheme } from "../theme";
+import { display } from "../typography";
 import { useApp } from "../context/AppContext";
 import { createWorkout, getTrainingProgress, startPlanDay } from "../data/database";
 import { PlanProgress } from "../plans/model";
@@ -71,7 +73,7 @@ export function HomeWorkoutAction() {
       <Card style={styles.card}>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.eyebrow, { color: t.accentDark }]}>WORKOUT IN PROGRESS</Text>
+            <Text style={[styles.eyebrow, { color: t.secondary }]}>Workout in progress</Text>
             <Text style={[styles.title, { color: t.text }]}>{activeWorkout.name}</Text>
             <Text style={[styles.subtitle, { color: t.secondary }]}>
               {workoutDuration(activeWorkout.startedAt)} · {activeWorkout.exercises.length} exercises
@@ -84,7 +86,7 @@ export function HomeWorkoutAction() {
             onPress={() => router.push("/workout")}
             style={[styles.resume, { backgroundColor: t.accent }]}
           >
-            <Ionicons name="arrow-forward" size={24} color="#07150C" />
+            <Ionicons name="arrow-forward" size={24} color={t.onAccent} />
           </Pressable>
         </View>
       </Card>
@@ -93,9 +95,9 @@ export function HomeWorkoutAction() {
 
   if (nextDay) {
     return (
-      <View style={{ gap: 8, marginBottom: 12 }}>
+      <View style={{ gap: 8 }}>
         <Card style={styles.card}>
-          <Text style={[styles.eyebrow, { color: t.accentDark }]}>YOUR NEXT PLANNED SESSION</Text>
+          <Text style={[styles.eyebrow, { color: t.secondary }]}>Next workout</Text>
           <Text style={[styles.title, { color: t.text }]}>{nextDay.name}</Text>
           <Text style={[styles.subtitle, { color: t.secondary }]}>
             Day {nextDayIndex + 1} of {progress!.plan.days.length} · {progress!.plan.name}
@@ -110,9 +112,9 @@ export function HomeWorkoutAction() {
   // A plan exists but every planned session is already fulfilled this week.
   if (progress) {
     return (
-      <View style={{ gap: 8, marginBottom: 12 }}>
+      <View style={{ gap: 8 }}>
         <Card style={styles.card}>
-          <Text style={[styles.eyebrow, { color: t.accentDark }]}>WEEKLY PLAN COMPLETE</Text>
+          <Text style={[styles.eyebrow, { color: t.secondary }]}>Weekly plan complete</Text>
           <Text style={[styles.title, { color: t.text }]}>All planned sessions done</Text>
           <Text style={[styles.subtitle, { color: t.secondary }]}>
             {progress.weeklyAttendance} {progress.weeklyAttendance === 1 ? "workout" : "workouts"} this week · Rest, or log an extra one.
@@ -125,9 +127,9 @@ export function HomeWorkoutAction() {
   }
 
   return (
-    <View style={{ gap: 8, marginBottom: 12 }}>
+    <View style={{ gap: 8 }}>
       <Card style={styles.card}>
-        <Text style={[styles.eyebrow, { color: t.accentDark }]}>START A WORKOUT</Text>
+        <Text style={[styles.eyebrow, { color: t.secondary }]}>Start a workout</Text>
         <Text style={[styles.title, { color: t.text }]}>Log a quick workout</Text>
         <Text style={[styles.subtitle, { color: t.secondary }]}>Track weight and reps without a plan.</Text>
         <PrimaryButton testID="start-empty-workout" title="Start an empty workout" disabled={busy} onPress={startEmpty} />
@@ -141,8 +143,8 @@ function SecondaryAction({ onPress, label }: { onPress: () => void; label: strin
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={8} onPress={onPress} style={styles.secondary}>
-      <Text style={[styles.secondaryText, { color: t.accentDark }]}>{label}</Text>
-      <Ionicons name="chevron-forward" size={16} color={t.accentDark} />
+      <Text style={[styles.secondaryText, { color: t.text }]}>{label}</Text>
+      <Ionicons name="chevron-forward" size={16} color={t.text} />
     </Pressable>
   );
 }
@@ -150,10 +152,10 @@ function SecondaryAction({ onPress, label }: { onPress: () => void; label: strin
 const styles = StyleSheet.create({
   card: { gap: 8 },
   row: { flexDirection: "row", alignItems: "center" },
-  eyebrow: { fontSize: 11, fontWeight: "900", letterSpacing: 1 },
-  title: { fontSize: 20, fontWeight: "800" },
-  subtitle: { fontSize: 14 },
-  resume: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
-  secondary: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingVertical: 4 },
-  secondaryText: { fontSize: 14, fontWeight: "700" },
+  eyebrow: { fontSize: 15, fontWeight: "600" },
+  title: display(26),
+  subtitle: { fontSize: 15, marginBottom: 6 },
+  resume: { width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  secondary: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: 4 },
+  secondaryText: { fontSize: 15, fontWeight: "600" },
 });

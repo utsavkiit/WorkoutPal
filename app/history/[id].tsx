@@ -1,14 +1,7 @@
 import React, { useEffect, useState } from "react";
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { display } from "../../src/typography";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../../src/components/Text";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable } from "react-native";
@@ -109,7 +102,7 @@ export default function HistoryDetail() {
           onPress: async () => {
             await deleteWorkout(item.id);
             refresh();
-            router.replace("/history");
+            router.replace("/progress");
           },
         },
       ],
@@ -325,7 +318,7 @@ export default function HistoryDetail() {
               <Text
                 style={[
                   styles.headerAction,
-                  { color: t.accentDark, opacity: saving ? 0.5 : 1 },
+                  { color: t.text, opacity: saving ? 0.5 : 1 },
                 ]}
               >
                 {editing ? "Save" : "Edit"}
@@ -421,7 +414,7 @@ export default function HistoryDetail() {
                     onPress={changeDay}
                   >
                     <Text
-                      style={[styles.headerAction, { color: t.accentDark }]}
+                      style={[styles.headerAction, { color: t.text }]}
                     >
                       Change day
                     </Text>
@@ -554,7 +547,7 @@ const styles = StyleSheet.create({
   headerAction: { fontSize: 16, fontWeight: "800" },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 18 },
   content: { padding: 20, paddingBottom: 50 },
-  title: { fontSize: 30, fontWeight: "900" },
+  title: { ...display(30) },
   meta: { marginTop: 7, marginBottom: 24 },
   nameInput: {
     height: 52,
