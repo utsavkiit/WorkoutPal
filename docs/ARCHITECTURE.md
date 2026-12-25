@@ -206,6 +206,10 @@ two views cannot diverge.
 
 | Component | Responsibility | Primary source files |
 | --- | --- | --- |
+| Food domain | Serving maths, day keys, search keys, branded-record parsing and validation | `src/nutrition/food.ts`, `src/nutrition/brandedFoods.ts` |
+| Food persistence | On-device foods and log entries; never queued in the outbox or synced | `src/data/foodStore.ts`, `src/data/database.ts` |
+| Food UI | Day log and add/search flow | `app/(tabs)/food.tsx`, `app/food/add.tsx` |
+| Brand lookup | Signed-in proxy to USDA FoodData Central Branded data; holds `FDC_API_KEY` server-side and stores nothing | `src/services/foodBrands.ts`, `supabase/functions/food-brands/` |
 | Coach UI | Chat composer, history, retry, feedback, New chat, memories, candidates, summaries, and open threads | `src/components/CoachChat.tsx`, `app/coach/memories.tsx` |
 | Chat orchestration | Starts turns, reads local context, invokes functions, validates replies, triggers consolidation | `src/services/coachChat.ts` |
 | Request contract | Session selection, message trimming, consent-based context compaction, retrieval, request-size fitting, response validation | `src/coaching/chat.ts` |
@@ -223,7 +227,21 @@ two views cannot diverge.
 | Feed UI | Home bounded preview, full paginated insights screen, chart components, weekly strip, primary workout action | `src/components/FeedCard.tsx`, `src/components/charts.tsx`, `src/components/HomeWeeklyStrip.tsx`, `src/components/HomeWorkoutAction.tsx`, `src/feed/useFeed.ts`, `app/(tabs)/index.tsx`, `app/insights.tsx` |
 | Feed remote schema | Card table, publisher/archive functions, feedback RLS | `supabase/migrations/*_fitness_feed_cards.sql`, `supabase/tests/feed.sql` |
 
+## Food logging
+
+The **Food** tab replaces the Coach tab; Coach reviews open from Settings. Foods,
+picked brands, and log entries live only in SQLite: there is no Supabase table,
+outbox entity, or pull for them, so they do not reach other devices or survive
+deleting the app. The generic USDA catalog is bundled. Brand search is the only
+network step: the app sends the search text to `food-brands`, which checks for a
+signed-in user, calls USDA with the server-only `FDC_API_KEY`, and returns
+normalized foods. A food is written to SQLite when the user picks it. Failures
+show a retry and never block saved foods. See `docs/FOOD_LOGGING.md`.
+
 ## Live chat turn
+
+Chat is currently turned off in the app (`CHAT_ENABLED` in
+`app/(tabs)/coach.tsx`). This section describes the retained implementation.
 
 ```mermaid
 sequenceDiagram
