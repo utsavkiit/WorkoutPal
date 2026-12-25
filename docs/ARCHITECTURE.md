@@ -206,7 +206,8 @@ bundled in `assets/fonts` (SIL Open Font License) as one file per weight; import
 `Text` and `TextInput` from `src/components/Text.tsx`, not from `react-native`,
 so `fontWeight` selects the right file. `display()` in `src/typography.ts` is the
 wide cut for titles and headline figures. `WeekBar` draws the planned week as a
-barbell from `src/plans/weekBar.ts`.
+barbell from `src/plans/weekBar.ts`; `src/plans/dayLabel.ts` works out the short
+name under each plate from the full day name, so nothing extra is stored.
 
 ## Component responsibilities
 

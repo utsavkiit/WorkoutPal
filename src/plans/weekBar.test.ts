@@ -16,8 +16,8 @@ test('shows days finished out of order where they belong', () => {
   assert.deepEqual(weekPlates(progress(['A', 'B', 'C'], ['d2'], 'd1')).map((p) => p.state), ['next', 'done', 'todo']);
 });
 
-test('a finished week has no next day, and long weeks use day numbers', () => {
+test('a finished week has no next day', () => {
   const plates = weekPlates(progress(['A', 'B', 'C', 'D', 'E'], ['d1', 'd2', 'd3', 'd4', 'd5'], null));
-  assert.deepEqual(plates.map((p) => p.label), ['1', '2', '3', '4', '5']);
+  assert.deepEqual(plates.map((p) => p.label), ['A', 'B', 'C', 'D', 'E']);
   assert.equal(weekBarSummary(plates), '5 of 5 planned days done');
 });

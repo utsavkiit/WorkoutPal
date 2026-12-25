@@ -1,13 +1,15 @@
+import { dayLabels } from './dayLabel';
 import { PlanProgress } from './model';
 
 export type PlateState = 'done' | 'next' | 'todo';
 export interface Plate { id: string; label: string; state: PlateState }
 
-/** One plate per plan day, in plan order. Names fit under four plates; longer weeks use day numbers. */
+/** One plate per plan day, in plan order, labelled with a name short enough to fit under it. */
 export function weekPlates({ plan, completedDayIds, nextDayId }: Pick<PlanProgress, 'plan' | 'completedDayIds' | 'nextDayId'>): Plate[] {
+  const labels = dayLabels(plan.days.map((day) => day.name));
   return plan.days.map((day, index) => ({
     id: day.id,
-    label: plan.days.length <= 4 ? day.name : String(index + 1),
+    label: labels[index],
     state: completedDayIds.includes(day.id) ? 'done' : day.id === nextDayId ? 'next' : 'todo',
   }));
 }

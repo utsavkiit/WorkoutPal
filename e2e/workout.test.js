@@ -211,6 +211,7 @@ describe('Local workout persistence', () => {
     await waitFor(element(by.id('save-weekly-plan'))).toBeVisible().whileElement(by.id('plan-builder-scroll')).scroll(300, 'down');
     await element(by.id('save-weekly-plan')).tap();
     await visible(element(by.text('0 of 4 workouts completed this week')));
+    await expect(element(by.text('Full')).atIndex(0)).toExist();
 
     // Complete a Saved workout launched outside a plan day.
     await element(by.id('tab-today')).tap();
