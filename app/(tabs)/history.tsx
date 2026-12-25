@@ -25,6 +25,22 @@ export default function History() {
       >
         History
       </Text>
+      <Pressable
+        testID="open-muscle-heatmap"
+        accessibilityRole="button"
+        accessibilityLabel="Open muscle heatmap"
+        onPress={() => router.push("/muscles")}
+        style={styles.heatmapLink}
+      >
+        <Card style={styles.card}>
+          <Ionicons name="body-outline" size={26} color={t.accentDark} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.name, { color: t.text, marginBottom: 2 }]}>Muscle heatmap</Text>
+            <Text style={{ color: t.secondary }}>Volume, frequency and effort by muscle</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={t.secondary} />
+        </Card>
+      </Pressable>
       <FlatList
         data={items}
         keyExtractor={(i) => i.id}
@@ -85,6 +101,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 16,
   },
+  heatmapLink: { paddingHorizontal: 20 },
   list: { paddingHorizontal: 20, paddingBottom: 110, flexGrow: 1 },
   card: {
     flexDirection: "row",
