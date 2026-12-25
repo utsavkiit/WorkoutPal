@@ -1,12 +1,7 @@
 import React, { useEffect, useState } from "react";
-import {
-  Alert,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { display } from "../src/typography";
+import { Alert, FlatList, Pressable, StyleSheet, View } from "react-native";
+import { Text } from "../src/components/Text";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -71,13 +66,13 @@ export default function Routines() {
           onPress={() => router.push("/routine/new")}
           style={[styles.add, { backgroundColor: t.accent }]}
         >
-          <Ionicons name="add" size={25} color="#07150C" />
+          <Ionicons name="add" size={25} color={t.onAccent} />
         </Pressable>
       </View>
       <PrimaryButton
         kind="secondary"
-        title="Back to Plan"
-        onPress={() => router.replace("/routines")}
+        title="Back to Train"
+        onPress={() => router.replace("/train")}
       />
       <FlatList
         data={items}
@@ -143,7 +138,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  title: { fontSize: 32, fontWeight: "900" },
+  title: { ...display(32) },
   add: {
     width: 44,
     height: 44,

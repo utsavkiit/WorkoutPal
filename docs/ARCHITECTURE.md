@@ -59,7 +59,7 @@ SQLite lifecycle, and synchronization infrastructure.
 
 ## Weekly training plans
 
-The **Plan** tab replaces the routines tab. Existing routines remain editable
+The **Train** tab holds the weekly plan. Existing routines remain editable
 under **Saved workouts** and can still start standalone workouts. An adopted
 plan snapshots one to seven ordered days and their exercise prescriptions;
 edits to a saved workout do not change that snapshot. The Home screen suggests
@@ -181,26 +181,32 @@ restricted to `service_role` via `publish_fitness_feed_card` and
 `supabase/tests/feed.sql` is the rollback-safe publication idempotency,
 validation, archival, RLS isolation, and feedback ownership regression suite.
 
-The Home tab replaces the Workout tab label. Home uses one virtualized FlatList
-with a compact workout-overview header (one primary Resume / next-plan / empty /
-plan-complete action, a secondary "Choose a workout" link, and the weekly strip),
-then a bounded preview of the newest insights, then a bounded recent-workouts
-preview. History hydration is batched (a constant number of queries for all
-sessions, exercises, sets, links, and previous-set lookups) instead of one query
-per row, and the Home preview hydrates only its newest rows; this keeps the
-once-a-minute refresh from re-running a thousands-of-queries hydration storm on
-every revision. Weekly and recent load failures show a retry affordance rather
-than an indefinite "Loading…" state. Because an unbounded feed must not push
-history out of reach, the Home
-insight preview links to a pushed `/insights` screen that owns the full,
-paginated feed. New cards are never inserted above the viewport while the user
-reads; a watermark-based, accessible "New insights available" control appears
-and applies results on explicit activation or pull-to-refresh. Feed failures,
-lack of sign-in, and an empty feed never block training. A brand-new user with
-no plan, workouts, or insights sees the Start action plus a single concise
-onboarding panel rather than several stacked empty cards. The read state and
-feedback logic is shared by Home and `/insights` in `src/feed/useFeed.ts` so the
-two views cannot diverge.
+The app has four tabs: **Today**, **Train**, **Food**, and **Progress**. Today
+shows one primary workout action (resume, next plan day, or an empty workout), the
+week, today's food, and the newest unread insight as a single line that opens
+`/insights`. Settings is a pushed screen opened from Today. Progress lists
+completed workouts and opens Coach reviews and insights. History hydration is
+batched (a constant number of queries for all sessions, exercises, sets, links,
+and previous-set lookups). Weekly and history load failures show a retry rather
+than an indefinite loading state.
+
+`/insights` owns the full, paginated feed (`src/feed/useFeed.ts`). New cards are
+never inserted above the viewport while the user reads; a watermark-based,
+accessible "New insights available" control applies them on explicit activation
+or pull-to-refresh. Feed failures, lack of sign-in, and an empty feed never block
+training. A brand-new user sees the Start action plus one onboarding panel rather
+than several stacked empty cards.
+
+## Theme
+
+`src/theme.ts` holds the light and dark colours. Colour is reserved for data:
+`train` marks training that is done, and `protein`, `carbs`, and `fat` mark food.
+Buttons, links, and selection use `accent`, which is ink. Text uses Archivo,
+bundled in `assets/fonts` (SIL Open Font License) as one file per weight; import
+`Text` and `TextInput` from `src/components/Text.tsx`, not from `react-native`,
+so `fontWeight` selects the right file. `display()` in `src/typography.ts` is the
+wide cut for titles and headline figures. `WeekBar` draws the planned week as a
+barbell from `src/plans/weekBar.ts`.
 
 ## Component responsibilities
 
@@ -224,12 +230,12 @@ two views cannot diverge.
 | Headless harness | Device-session import, live prompt lab, deterministic evals, and trace replay | `scripts/coach-chat/`, `evals/coach-chat/`, `src/coaching/lab.ts`, `src/coaching/langfuseReplay.ts` |
 | Feed contract | Versioned card wire contract, validation, render shapes, category metadata, ordering/dedup | `src/feed/contract.ts`, `src/feed/model.ts` |
 | Feed persistence | Read-only card mirror, seen/read state, reversible Not useful feedback | `src/data/feedStore.ts` |
-| Feed UI | Home bounded preview, full paginated insights screen, chart components, weekly strip, primary workout action | `src/components/FeedCard.tsx`, `src/components/charts.tsx`, `src/components/HomeWeeklyStrip.tsx`, `src/components/HomeWorkoutAction.tsx`, `src/feed/useFeed.ts`, `app/(tabs)/index.tsx`, `app/insights.tsx` |
+| Feed UI | Today's latest insight, full paginated insights screen, chart components, weekly strip, primary workout action | `src/components/FeedCard.tsx`, `src/components/charts.tsx`, `src/components/HomeWeeklyStrip.tsx`, `src/components/HomeWorkoutAction.tsx`, `src/feed/useFeed.ts`, `app/(tabs)/index.tsx`, `app/insights.tsx` |
 | Feed remote schema | Card table, publisher/archive functions, feedback RLS | `supabase/migrations/*_fitness_feed_cards.sql`, `supabase/tests/feed.sql` |
 
 ## Food logging
 
-The **Food** tab replaces the Coach tab; Coach reviews open from Settings. Foods,
+The **Food** tab replaces the Coach tab; Coach reviews open from Progress. Foods,
 picked brands, and log entries live only in SQLite: there is no Supabase table,
 outbox entity, or pull for them, so they do not reach other devices or survive
 deleting the app. The generic USDA catalog is bundled. Brand search is the only
@@ -241,7 +247,7 @@ show a retry and never block saved foods. See `docs/FOOD_LOGGING.md`.
 ## Live chat turn
 
 Chat is currently turned off in the app (`CHAT_ENABLED` in
-`app/(tabs)/coach.tsx`). This section describes the retained implementation.
+`app/coach/index.tsx`). This section describes the retained implementation.
 
 ```mermaid
 sequenceDiagram

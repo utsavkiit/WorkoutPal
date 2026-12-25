@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView, Text, View } from "react-native";
+import { Alert, ScrollView } from "react-native";
+import { Text } from "../../src/components/Text";
 import { useRouter } from "expo-router";
-import { Screen, PrimaryButton, Card } from "../../src/components/ui";
+import { Card, ListRow, PrimaryButton, Screen, ScreenTitle } from "../../src/components/ui";
 import { WeeklyPlan } from "../../src/components/WeeklyPlan";
 import { useApp } from "../../src/context/AppContext";
 import { useTheme } from "../../src/theme";
@@ -9,7 +10,7 @@ import { listTrainingPlans } from "../../src/data/database";
 import { TrainingPlan, selectPlan } from "../../src/plans/model";
 import { requestWeeklyPlan } from "../../src/services/weeklyPlan";
 
-export default function PlanScreen() {
+export default function TrainScreen() {
   const t = useTheme();
   const router = useRouter();
   const { revision, refresh } = useApp();
@@ -41,27 +42,18 @@ export default function PlanScreen() {
     <Screen>
       <ScrollView
         testID="weekly-plan-scroll"
-        contentContainerStyle={{ padding: 20, paddingBottom: 120, gap: 16 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 60, gap: 14 }}
       >
-        <Text
-          testID="screen-plan-title"
-          style={{ fontSize: 32, fontWeight: "900", color: t.text }}
-        >
-          Plan
-        </Text>
-        <Text style={{ color: t.secondary }}>
-          Follow your workout days whenever you can train. Your next workout
-          follows your completed days.
-        </Text>
+        <ScreenTitle testID="screen-train-title" title="Train" />
         <WeeklyPlan />
         {!current && (
           <Card>
-            <Text style={{ color: t.text, fontSize: 20, fontWeight: "800" }}>
+            <Text style={{ color: t.text, fontSize: 19, fontWeight: "700" }}>
               Your week, in order
             </Text>
             <Text style={{ color: t.secondary, marginTop: 8 }}>
-              Ask Coach for a plan or choose saved workouts. No calendar dates
-              required.
+              Plan your training days once, then do them in order whenever you can
+              train. No calendar dates needed.
             </Text>
           </Card>
         )}
@@ -77,6 +69,7 @@ export default function PlanScreen() {
         )}
         <PrimaryButton
           testID="request-weekly-plan"
+          kind={current ? "secondary" : "primary"}
           disabled={busy}
           title={
             busy
@@ -91,16 +84,10 @@ export default function PlanScreen() {
           title="Build from saved workouts"
           onPress={() => router.push("/plan-builder")}
         />
-        <PrimaryButton
-          kind="secondary"
-          title="Saved workouts"
-          onPress={() => router.push("/saved-workouts")}
-        />
-        <PrimaryButton
-          kind="secondary"
-          title="Recommendation history"
-          onPress={() => router.push("/coach/plan-history")}
-        />
+        <Card style={{ paddingVertical: 0 }}>
+          <ListRow first title="Saved workouts" onPress={() => router.push("/saved-workouts")} />
+          <ListRow title="Recommendation history" onPress={() => router.push("/coach/plan-history")} />
+        </Card>
       </ScrollView>
     </Screen>
   );

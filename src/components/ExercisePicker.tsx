@@ -1,15 +1,6 @@
 import React, { useEffect, useState } from "react";
-import {
-  Alert,
-  FlatList,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "./Text";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { createCustomExercise, listExercises } from "../data/database";
@@ -76,7 +67,7 @@ export function ExercisePicker({
             accessibilityLabel="Create custom exercise"
             onPress={() => setCustom(true)}
           >
-            <Ionicons name="add" size={28} color={t.accentDark} />
+            <Ionicons name="add" size={28} color={t.text} />
           </Pressable>
         </View>
         {custom ? (
@@ -111,7 +102,7 @@ export function ExercisePicker({
                 >
                   <Text
                     style={{
-                      color: type === v ? "#07150C" : t.text,
+                      color: type === v ? t.onAccent : t.text,
                       fontWeight: "700",
                     }}
                   >
@@ -137,7 +128,7 @@ export function ExercisePicker({
                   ]}
                 >
                   <Text
-                    style={{ color: customMuscle === v ? "#07150C" : t.text }}
+                    style={{ color: customMuscle === v ? t.onAccent : t.text }}
                   >
                     {v}
                   </Text>
@@ -188,7 +179,7 @@ export function ExercisePicker({
                 >
                   <Text
                     style={{
-                      color: muscle === v ? "#07150C" : t.text,
+                      color: muscle === v ? t.onAccent : t.text,
                       fontWeight: "600",
                     }}
                   >

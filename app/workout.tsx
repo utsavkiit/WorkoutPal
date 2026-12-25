@@ -1,15 +1,6 @@
 import React, { useEffect, useState } from "react";
-import {
-  Alert,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../src/components/Text";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ExercisePicker } from "../src/components/ExercisePicker";
@@ -145,13 +136,13 @@ function SetRow({
         onPress={finish}
         style={[
           styles.check,
-          { backgroundColor: completedAt ? t.accent : t.elevated },
+          { backgroundColor: completedAt ? t.train : t.elevated },
         ]}
       >
         <Ionicons
           name="checkmark"
           size={22}
-          color={completedAt ? "#07150C" : t.secondary}
+          color={completedAt ? t.onTrain : t.secondary}
         />
       </Pressable>
       {!completedAt && (
@@ -281,8 +272,8 @@ function ExerciseCard({
         }}
         style={[styles.addSet, { backgroundColor: t.elevated }]}
       >
-        <Ionicons name="add" size={18} color={t.accentDark} />
-        <Text style={{ color: t.accentDark, fontWeight: "800" }}>Add set</Text>
+        <Ionicons name="add" size={18} color={t.text} />
+        <Text style={{ color: t.text, fontWeight: "800" }}>Add set</Text>
       </Pressable>
     </Card>
   );
@@ -301,12 +292,12 @@ function TimerBanner() {
   const remaining = Math.max(0, Math.ceil((timerEnd - Date.now()) / 1000));
   return (
     <View testID="rest-timer" style={[styles.timer, { backgroundColor: t.accent }]}>
-      <Ionicons name="timer-outline" size={21} color="#07150C" />
-      <Text style={styles.timerText}>
+      <Ionicons name="timer-outline" size={21} color={t.onAccent} />
+      <Text style={[styles.timerText, { color: t.onAccent }]}>
         {remaining ? `Rest ${secondsToClock(remaining)}` : "Rest complete"}
       </Text>
       <Pressable onPress={cancelTimer}>
-        <Text style={styles.timerSkip}>{remaining ? "Skip" : "Dismiss"}</Text>
+        <Text style={[styles.timerSkip, { color: t.onAccent }]}>{remaining ? "Skip" : "Dismiss"}</Text>
       </Pressable>
     </View>
   );
@@ -333,7 +324,7 @@ export default function ActiveWorkout() {
         <EmptyState
           icon="✓"
           title="No active workout"
-          body="Start one from the Workout tab."
+          body="Start one from Today."
         />
         <View style={{ padding: 20 }}>
           <PrimaryButton title="Done" onPress={() => router.replace("/")} />
@@ -345,7 +336,7 @@ export default function ActiveWorkout() {
       await finishWorkout(workout.id);
       await cancelTimer();
       changed();
-      router.replace("/history");
+      router.replace("/progress");
     } catch (e) {
       Alert.alert("Not finished", e instanceof Error ? e.message : String(e));
     }
@@ -401,7 +392,7 @@ export default function ActiveWorkout() {
             onPress={finish}
             style={styles.headerAction}
           >
-            <Text style={[styles.finish, { color: t.accentDark }]}>Finish</Text>
+            <Text style={[styles.finish, { color: t.text }]}>Finish</Text>
           </Pressable>
         </View>
         <TimerBanner />
@@ -532,6 +523,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  timerText: { color: "#07150C", fontSize: 16, fontWeight: "900", flex: 1 },
-  timerSkip: { color: "#07150C", fontWeight: "800" },
+  timerText: { fontSize: 16, fontWeight: "900", flex: 1 },
+  timerSkip: { fontWeight: "800" },
 });

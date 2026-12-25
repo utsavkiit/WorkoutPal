@@ -1,6 +1,8 @@
 import { requestWeeklyPlan } from "../../../src/services/weeklyPlan";
+import { display } from "../../../src/typography";
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView, Text, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
+import { Text } from "../../../src/components/Text";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Screen, Card, PrimaryButton } from "../../../src/components/ui";
 import {
@@ -62,7 +64,7 @@ export default function PlanRecommendation() {
         testID="plan-recommendation-scroll"
         contentContainerStyle={{ padding: 20, paddingBottom: 90, gap: 14 }}
       >
-        <Text style={{ fontSize: 28, fontWeight: "900", color: t.text }}>
+        <Text style={{ ...display(28), color: t.text }}>
           Recommended weekly plan
         </Text>
         <Text style={{ color: t.secondary }}>
@@ -243,7 +245,7 @@ export default function PlanRecommendation() {
             </Text>
             <PrimaryButton
               title="Open Plan"
-              onPress={() => router.push("/routines")}
+              onPress={() => router.push("/train")}
             />
           </>
         )}

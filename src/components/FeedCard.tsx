@@ -5,7 +5,8 @@
 // chart types still render a valid headline/summary/metric.
 
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "./Text";
 import { Ionicons } from "@expo/vector-icons";
 import { Card } from "./ui";
 import { useTheme } from "../theme";
@@ -57,7 +58,7 @@ export function FeedCard({
           <Ionicons name="eye-off-outline" size={18} color={t.secondary} />
           <Text style={[styles.dismissedText, { color: t.secondary }]}>Hidden from your feed</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Undo hide insight" hitSlop={8} onPress={() => onUndo(card.id)}>
-            <Text style={[styles.undo, { color: t.accentDark }]}>Undo</Text>
+            <Text style={[styles.undo, { color: t.text }]}>Undo</Text>
           </Pressable>
         </View>
       </Card>
@@ -68,13 +69,13 @@ export function FeedCard({
     <Card style={styles.card}>
       <View style={styles.headerRow}>
         <View style={[styles.icon, { backgroundColor: t.elevated }]}>
-          <Ionicons name={meta.icon as any} size={18} color={t.accentDark} />
+          <Ionicons name={meta.icon as any} size={18} color={t.text} />
         </View>
-        <Text style={[styles.category, { color: t.accentDark }]}>{meta.label}</Text>
+        <Text style={[styles.category, { color: t.text }]}>{meta.label}</Text>
         <View style={{ flex: 1 }} />
         {!card.seen ? (
           <View style={[styles.newBadge, { backgroundColor: t.accent }]}>
-            <Text style={styles.newBadgeText}>NEW</Text>
+            <Text style={[styles.newBadgeText, { color: t.onAccent }]}>NEW</Text>
           </View>
         ) : null}
       </View>
@@ -105,7 +106,7 @@ export function FeedCard({
       {entries.length > 0 ? (
         <View style={styles.evidenceWrap}>
           <Pressable accessibilityRole="button" accessibilityLabel={expanded ? "Hide evidence" : "Show evidence"} hitSlop={8} onPress={() => setExpanded((v) => !v)}>
-            <Text style={[styles.evidenceToggle, { color: t.accentDark }]}>{expanded ? "Hide evidence" : "Show evidence"}</Text>
+            <Text style={[styles.evidenceToggle, { color: t.text }]}>{expanded ? "Hide evidence" : "Show evidence"}</Text>
           </Pressable>
           {expanded ? (
             <View style={styles.evidenceList}>
@@ -137,7 +138,7 @@ const styles = StyleSheet.create({
   icon: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   category: { fontSize: 11, fontWeight: "900", letterSpacing: 1, textTransform: "uppercase" },
   newBadge: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
-  newBadgeText: { color: "#07150C", fontSize: 9, fontWeight: "900", letterSpacing: 0.5 },
+  newBadgeText: { fontSize: 9, fontWeight: "900", letterSpacing: 0.5 },
   headline: { fontSize: 19, fontWeight: "800", lineHeight: 24 },
   date: { fontSize: 12 },
   visualBlock: { marginTop: 2 },

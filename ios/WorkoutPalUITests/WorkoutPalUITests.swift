@@ -19,7 +19,7 @@ final class WorkoutPalUITests: XCTestCase {
   private func launch(reset: Bool = true) {
     app.launchArguments = reset ? ["--ui-testing", "--ui-testing-reset"] : ["--ui-testing"]
     app.launch()
-    XCTAssertTrue(app.staticTexts["screen-workout-title"].waitForExistence(timeout: 20))
+    XCTAssertTrue(app.staticTexts["screen-today-title"].waitForExistence(timeout: 20))
   }
 
   @MainActor
@@ -71,28 +71,27 @@ final class WorkoutPalUITests: XCTestCase {
   @MainActor
   func testPrimaryTabNavigationAndEmptyStates() throws {
     launch()
-    XCTAssertTrue(app.staticTexts["No routines yet"].exists)
-
-    app.buttons["tab-plan"].tap()
-    XCTAssertTrue(app.staticTexts["screen-plan-title"].waitForExistence(timeout: 5))
+    app.buttons["tab-train"].tap()
+    XCTAssertTrue(app.staticTexts["screen-train-title"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["Your week, in order"].exists)
 
-    app.buttons["tab-history"].tap()
-    XCTAssertTrue(app.staticTexts["screen-history-title"].waitForExistence(timeout: 5))
+    app.buttons["tab-progress"].tap()
+    XCTAssertTrue(app.staticTexts["screen-progress-title"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["No workouts yet"].exists)
 
-    app.buttons["tab-settings"].tap()
+    app.buttons["tab-today"].tap()
+    app.buttons["open-settings"].tap()
     XCTAssertTrue(app.staticTexts["screen-settings-title"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["Local mode"].exists)
 
-    app.buttons["tab-workout"].tap()
-    XCTAssertTrue(app.staticTexts["screen-workout-title"].waitForExistence(timeout: 5))
+    app.buttons["Back"].tap()
+    XCTAssertTrue(app.staticTexts["screen-today-title"].waitForExistence(timeout: 5))
   }
 
   @MainActor
   func testSettingsPersistAcrossRelaunch() throws {
     launch()
-    app.buttons["tab-settings"].tap()
+    app.buttons["open-settings"].tap()
 
     let kilograms = app.buttons["Weight unit kg"]
     kilograms.tap()
@@ -100,10 +99,10 @@ final class WorkoutPalUITests: XCTestCase {
 
     replaceText(app.textFields["Rest timer seconds"], with: "45")
     app.swipeDown()
-    app.buttons["tab-workout"].tap()
+    app.buttons["Back"].tap()
 
     relaunchPreservingData()
-    app.buttons["tab-settings"].tap()
+    app.buttons["open-settings"].tap()
     XCTAssertTrue(app.buttons["Weight unit kg"].isSelected)
     XCTAssertEqual(app.textFields["Rest timer seconds"].value as? String, "45")
   }
@@ -111,7 +110,7 @@ final class WorkoutPalUITests: XCTestCase {
   @MainActor
   func testRoutineCreateEditDuplicateDeleteLifecycle() throws {
     launch()
-    app.buttons["tab-plan"].tap()
+    app.buttons["tab-train"].tap()
     tapScrollableButton("Saved workouts")
     app.buttons["New routine"].tap()
 
@@ -134,7 +133,7 @@ final class WorkoutPalUITests: XCTestCase {
 
     XCTAssertTrue(app.buttons["Open routine Push Day"].waitForExistence(timeout: 5))
     relaunchPreservingData()
-    app.buttons["tab-plan"].tap()
+    app.buttons["tab-train"].tap()
     tapScrollableButton("Saved workouts")
     app.buttons["Open routine Push Day"].tap()
     replaceText(app.textFields["Routine name"], with: "Upper Day")
@@ -222,7 +221,7 @@ final class WorkoutPalUITests: XCTestCase {
     XCTAssertTrue(app.otherElements["rest-timer"].waitForExistence(timeout: 5))
 
     tapScrollableButton("finish-workout-footer")
-    XCTAssertTrue(app.staticTexts["screen-history-title"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["screen-progress-title"].waitForExistence(timeout: 8))
     app.buttons["Open history Quick Workout"].tap()
     XCTAssertTrue(app.staticTexts["history-detail-title"].waitForExistence(timeout: 5))
 
@@ -241,7 +240,7 @@ final class WorkoutPalUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["9"].exists)
 
     relaunchPreservingData()
-    app.buttons["tab-history"].tap()
+    app.buttons["tab-progress"].tap()
     app.buttons["Open history Edited Workout"].tap()
     XCTAssertTrue(app.staticTexts["Edited Workout"].waitForExistence(timeout: 5))
     app.buttons["Delete workout"].tap()

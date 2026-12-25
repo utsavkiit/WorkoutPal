@@ -1,5 +1,7 @@
 import React from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { display } from '../../src/typography';
+import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Text } from '../../src/components/Text';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, PrimaryButton, Screen } from '../../src/components/ui';
@@ -31,4 +33,4 @@ export default function CoachSetupScreen() {
   </ScrollView></Screen>;
 }
 
-const styles=StyleSheet.create({content:{padding:20,paddingBottom:80,gap:14},header:{minHeight:48,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},iconButton:{width:48,height:48,alignItems:'center',justifyContent:'center'},title:{flex:1,fontSize:26,fontWeight:'900',textAlign:'center'},intro:{fontSize:15,lineHeight:22},cardTitle:{fontSize:17,fontWeight:'800',marginBottom:7},warningTitle:{fontSize:17,fontWeight:'800',marginBottom:7},body:{fontSize:14,lineHeight:21},code:{fontSize:12,lineHeight:18,padding:12,borderRadius:10,marginVertical:12}});
+const styles=StyleSheet.create({content:{padding:20,paddingBottom:80,gap:14},header:{minHeight:48,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},iconButton:{width:48,height:48,alignItems:'center',justifyContent:'center'},title:{flex:1,...display(26),textAlign:'center'},intro:{fontSize:15,lineHeight:22},cardTitle:{fontSize:17,fontWeight:'800',marginBottom:7},warningTitle:{fontSize:17,fontWeight:'800',marginBottom:7},body:{fontSize:14,lineHeight:21},code:{fontSize:12,lineHeight:18,padding:12,borderRadius:10,marginVertical:12}});

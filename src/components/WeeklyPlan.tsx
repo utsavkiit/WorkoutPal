@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Alert, View } from "react-native";
+import { Text } from "./Text";
 import { useRouter } from "expo-router";
 import { getTrainingProgress, linkSessionToPlanDay, startPlanDay } from "../data/database";
 import { isPlanDaySession, PlanProgress } from "../plans/model";
 import { useApp } from "../context/AppContext";
 import { useTheme } from "../theme";
+import { weekPlates } from "../plans/weekBar";
+import { WeekBar } from "./WeekBar";
 import { Card, PrimaryButton } from "./ui";
 
 export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
@@ -41,7 +44,7 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
       <PrimaryButton
         kind="secondary"
         title="Create your weekly plan"
-        onPress={() => router.push("/routines")}
+        onPress={() => router.push("/train")}
       />
     ) : null;
   const { plan, completedDayIds, nextDayId, weeklyAttendance, unmatchedSessions } = progress;
@@ -90,10 +93,15 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
         {weeklyAttendance} of {plan.days.length} workouts completed this
         week
       </Text>
+      {!compact && (
+        <Card>
+          <WeekBar plates={weekPlates(progress)} />
+        </Card>
+      )}
       {!nextDayId && (
         <Text
           testID="plan-complete"
-          style={{ color: t.accentDark, fontWeight: "800" }}
+          style={{ color: t.text, fontWeight: "800" }}
         >
           Weekly plan complete
         </Text>
@@ -124,7 +132,7 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
             </Text>
             <Text
               style={{
-                color: status === "Up next" ? t.accentDark : t.secondary,
+                color: status === "Up next" ? t.text : t.secondary,
               }}
             >
               {status}
@@ -136,6 +144,7 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
             ))}
             <PrimaryButton
               testID={`start-plan-day-${index + 1}`}
+              kind={active || (!activeWorkout && day.id === nextDayId) ? "primary" : "secondary"}
               disabled={busy}
               title={
                 activeWorkout

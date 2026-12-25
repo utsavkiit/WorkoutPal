@@ -1,6 +1,6 @@
 # Food logging
 
-The **Food** tab replaced the Coach tab. Coach reviews and recommendations open from Settings → Coach. Coach chat is turned off for now (`CHAT_ENABLED` in `app/(tabs)/coach.tsx`); its code and saved data are untouched.
+The **Food** tab replaced the Coach tab. Coach reviews and recommendations open from Progress → Weekly review. Coach chat is turned off for now (`CHAT_ENABLED` in `app/coach/index.tsx`); its code and saved data are untouched.
 
 ## Behaviour
 

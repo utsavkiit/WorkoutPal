@@ -1,11 +1,14 @@
 // Compact "This week" strip for the Home screen (WP-039). It consumes the
-// canonical weekly-progress helper, links into Plan, and reports actual
+// canonical weekly-progress helper, links into Train, and reports actual
 // activity honestly without inventing a target.
 
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "./Text";
 import { useRouter } from "expo-router";
 import { Card } from "./ui";
+import { WeekBar } from "./WeekBar";
+import { Plate, weekPlates } from "../plans/weekBar";
 import { useTheme } from "../theme";
 import { useApp } from "../context/AppContext";
 import { getTrainingProgress, listHistory } from "../data/database";
@@ -17,6 +20,7 @@ export function HomeWeeklyStrip() {
   const { revision } = useApp();
   const [label, setLabel] = useState<WeeklyProgressLabel | null>(null);
   const [planName, setPlanName] = useState<string | null>(null);
+  const [plates, setPlates] = useState<Plate[]>([]);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -28,6 +32,7 @@ export function HomeWeeklyStrip() {
       if (!alive) return;
       if (progress) {
         setPlanName(progress.plan.name);
+        setPlates(weekPlates(progress));
         setLabel(
           weeklyProgressLabel({
             weeklyAttendance: progress.weeklyAttendance,
@@ -38,6 +43,7 @@ export function HomeWeeklyStrip() {
         );
       } else {
         setPlanName(null);
+        setPlates([]);
         const history = await listHistory();
         if (!alive) return;
         const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -56,11 +62,11 @@ export function HomeWeeklyStrip() {
   }, [revision, attempt]);
 
   return (
-    <Card style={styles.card}>
+    <Card>
       <View style={styles.header}>
         <Text style={[styles.title, { color: t.text }]}>This week</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Open Plan" hitSlop={8} onPress={() => router.push("/routines")}>
-          <Text style={[styles.link, { color: t.accentDark }]}>Plan</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open Plan" hitSlop={8} onPress={() => router.push("/train")}>
+          <Text style={[styles.link, { color: t.text }]}>Plan</Text>
         </Pressable>
       </View>
       {label ? (
@@ -69,14 +75,15 @@ export function HomeWeeklyStrip() {
             <Text testID="home-weekly-plan-name" style={[styles.planName, { color: t.secondary }]}>{planName}</Text>
           ) : null}
           <Text testID="home-weekly-progress" style={[styles.progress, { color: t.text }]}>{label.headline}</Text>
+          {plates.length ? <View style={styles.bar}><WeekBar plates={plates} /></View> : null}
           {label.detail ? <Text style={[styles.detail, { color: t.secondary }]}>{label.detail}</Text> : null}
-          {label.complete ? <Text style={[styles.complete, { color: t.accentDark }]}>Weekly plan complete — rest or train anyway</Text> : null}
+          {label.complete ? <Text style={[styles.complete, { color: t.text }]}>Weekly plan complete — rest or train anyway</Text> : null}
         </>
       ) : failed ? (
         <View>
           <Text style={[styles.detail, { color: t.secondary }]}>Couldn't load this week's progress.</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Retry weekly progress" hitSlop={8} onPress={() => setAttempt((value) => value + 1)}>
-            <Text style={[styles.link, { color: t.accentDark }]}>Retry</Text>
+            <Text style={[styles.link, { color: t.text }]}>Retry</Text>
           </Pressable>
         </View>
       ) : (
@@ -87,12 +94,12 @@ export function HomeWeeklyStrip() {
 }
 
 const styles = StyleSheet.create({
-  card: { marginBottom: 12 },
+  bar: { marginVertical: 14 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  title: { fontSize: 17, fontWeight: "800" },
-  link: { fontSize: 14, fontWeight: "700" },
-  planName: { fontSize: 13, marginTop: 2 },
+  title: { fontSize: 19, fontWeight: "700" },
+  link: { fontSize: 15, fontWeight: "600" },
+  planName: { fontSize: 15, marginTop: 2 },
   progress: { fontSize: 15, fontWeight: "600", marginTop: 4 },
-  detail: { fontSize: 13, marginTop: 2 },
-  complete: { fontSize: 13, fontWeight: "700", marginTop: 4 },
+  detail: { fontSize: 15, marginTop: 2 },
+  complete: { fontSize: 15, fontWeight: "700", marginTop: 4 },
 });

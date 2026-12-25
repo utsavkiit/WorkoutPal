@@ -7,7 +7,9 @@
 // reflow instead of clipping.
 
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { display } from "../typography";
+import { StyleSheet, View } from "react-native";
+import { Text } from "./Text";
 import { FeedMetric, FeedVisualization } from "../feed/contract";
 import { Theme, useTheme } from "../theme";
 
@@ -60,9 +62,8 @@ function Legend({ items, colors, t }: { items: string[]; colors: string[]; t: Th
   );
 }
 
-const PALETTE = ["#36C875", "#126A3A", "#7FB5E8", "#E8A87F", "#C9A0E8", "#E8C87F"];
 function seriesColors(t: Theme): string[] {
-  return [t.accent, t.accentDark, ...PALETTE.slice(2)];
+  return [t.train, t.carbs, t.protein, t.fat, t.shaft, t.secondary];
 }
 
 function BarChartView({ visualization }: { visualization: Extract<FeedVisualization, { type: "bar_chart" }> }) {
@@ -91,7 +92,7 @@ function LineChartView({ visualization }: { visualization: Extract<FeedVisualiza
           <Text style={[styles.barLabel, { color: t.secondary }]} numberOfLines={2}>{p.label}</Text>
           <View style={styles.lineTrack}>
             <View style={[styles.lineBaseline, { backgroundColor: t.border }]} />
-            <View style={[styles.lineDot, { left: `${Math.min(p.value / max, 1) * 100}%`, backgroundColor: t.accentDark }]} />
+            <View style={[styles.lineDot, { left: `${Math.min(p.value / max, 1) * 100}%`, backgroundColor: t.train }]} />
           </View>
           <Text style={[styles.barValue, { color: t.text }]}>{formatValue(p.value, visualization.unit)}</Text>
         </View>
@@ -106,7 +107,7 @@ function ComparisonChartView({ visualization }: { visualization: Extract<FeedVis
   return (
     <ChartShell title={visualization.title} summary={`${visualization.title ?? "Comparison"}: ${valueSummary(visualization.items, visualization.unit)}`}>
       {visualization.items.map((item) => (
-        <BarRow key={item.label} label={item.label} value={item.value} max={max} unit={visualization.unit} color={t.accent} t={t} />
+        <BarRow key={item.label} label={item.label} value={item.value} max={max} unit={visualization.unit} color={t.train} t={t} />
       ))}
     </ChartShell>
   );
@@ -151,7 +152,7 @@ function ProgressChartView({ visualization }: { visualization: Extract<FeedVisua
   return (
     <ChartShell title={visualization.title} summary={`${visualization.title ?? "Progress"}: ${formatValue(visualization.value, visualization.unit)} of ${formatValue(visualization.target, visualization.unit)} (${percent}%)`}>
       <View style={[styles.progressTrack, { backgroundColor: t.elevated }]}>
-        <View style={[styles.progressFill, { width: `${percent}%`, backgroundColor: t.accent }]} />
+        <View style={[styles.progressFill, { width: `${percent}%`, backgroundColor: t.train }]} />
       </View>
       <Text style={[styles.progressText, { color: t.text }]}>{formatValue(visualization.value, visualization.unit)} of {formatValue(visualization.target, visualization.unit)} · {percent}%</Text>
     </ChartShell>
@@ -161,7 +162,7 @@ function ProgressChartView({ visualization }: { visualization: Extract<FeedVisua
 export function MetricBlock({ metric }: { metric: FeedMetric }) {
   const t = useTheme();
   const trendIcon = metric.trend === "up" ? "▲" : metric.trend === "down" ? "▼" : metric.trend === "flat" ? "—" : "";
-  const trendColor = metric.trend === "up" ? t.accentDark : metric.trend === "down" ? t.danger : t.secondary;
+  const trendColor = metric.trend === "up" ? t.train : metric.trend === "down" ? t.danger : t.secondary;
   return (
     <View accessible accessibilityLabel={`${metric.label}: ${metric.prefix ?? ""}${formatValue(metric.value, metric.unit)}${metric.trend ? `, trending ${metric.trend}` : ""}`}>
       <Text style={[styles.metricLabel, { color: t.secondary }]}>{metric.label}</Text>
@@ -218,6 +219,6 @@ const styles = StyleSheet.create({
   progressText: { fontSize: 13, fontWeight: "700" },
   metricLabel: { fontSize: 12, fontWeight: "700" },
   metricRow: { flexDirection: "row", alignItems: "flex-end", gap: 8, marginTop: 2 },
-  metricValue: { fontSize: 34, fontWeight: "900", letterSpacing: -1 },
+  metricValue: { ...display(34), letterSpacing: -1 },
   metricTrend: { fontSize: 18, fontWeight: "800", marginBottom: 4 },
 });

@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { display } from '../../src/typography';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { MacroRow } from '../../src/components/MacroRow';
+import { Text } from '../../src/components/Text';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, PrimaryButton, Screen } from '../../src/components/ui';
+import { Card, PrimaryButton, Screen, ScreenTitle } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
 import { deleteFoodEntry, listFoodLog, undoDeleteFoodEntry } from '../../src/data/database';
-import { FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
+import { FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, defaultMeal, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
 import { useTheme } from '../../src/theme';
-
-const defaultMeal = (hour = new Date().getHours()): Meal => (hour < 11 ? 'breakfast' : hour < 15 ? 'lunch' : hour < 21 ? 'dinner' : 'snack');
 
 export default function FoodScreen() {
   const t = useTheme(); const router = useRouter(); const { revision, refresh } = useApp();
@@ -36,18 +37,15 @@ export default function FoodScreen() {
   const total = totalMacros(entries);
   return <Screen>
     <ScrollView testID="food-scroll" contentContainerStyle={styles.content}>
-      <Text testID="screen-food-title" style={[styles.title, { color: t.text }]}>Food</Text>
+      <ScreenTitle testID="screen-food-title" title="Food" />
       <View style={styles.dayRow}>
         <Pressable testID="food-prev-day" accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => setDay(shiftDay(day, -1))} style={[styles.dayButton, { backgroundColor: t.elevated }]}><Ionicons name="chevron-back" size={24} color={t.text} /></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={day === today ? 'Today' : 'Jump to today'} onPress={() => setDay(today)} style={styles.dayLabelButton}><Text testID="food-day-label" style={[styles.dayLabel, { color: t.text }]}>{dayLabel(day, today)}</Text></Pressable>
         <Pressable testID="food-next-day" accessibilityRole="button" accessibilityLabel="Next day" onPress={() => setDay(shiftDay(day, 1))} style={[styles.dayButton, { backgroundColor: t.elevated }]}><Ionicons name="chevron-forward" size={24} color={t.text} /></Pressable>
       </View>
       <Card>
-        <Text style={[styles.eyebrow, { color: t.secondary }]}>CALORIES</Text>
         <Text testID="food-total-calories" style={[styles.kcal, { color: t.text }]}>{formatKcal(total.calories)}<Text style={[styles.kcalUnit, { color: t.secondary }]}> kcal</Text></Text>
-        <View style={styles.macros}>
-          {([['Protein', total.proteinG], ['Carbs', total.carbsG], ['Fat', total.fatG]] as const).map(([label, value]) => <View key={label} style={[styles.macro, { backgroundColor: t.elevated }]}><Text style={[styles.macroValue, { color: t.text }]} testID={`food-total-${label.toLowerCase()}`}>{formatMacro(value)} g</Text><Text style={[styles.macroLabel, { color: t.secondary }]}>{label}</Text></View>)}
-        </View>
+        <View style={styles.macros}><MacroRow idPrefix="food-total-" protein={`${formatMacro(total.proteinG)} g`} carbs={`${formatMacro(total.carbsG)} g`} fat={`${formatMacro(total.fatG)} g`} /></View>
       </Card>
       <PrimaryButton testID="add-food" title="Add food" onPress={() => add(defaultMeal())} />
       {MEALS.map(meal => {
@@ -55,7 +53,7 @@ export default function FoodScreen() {
         return <View key={meal} style={styles.meal}>
           <View style={styles.mealHeader}>
             <View style={{ flex: 1 }}><Text style={[styles.mealTitle, { color: t.text }]}>{MEAL_LABELS[meal]}</Text><Text style={[styles.mealSub, { color: t.secondary }]}>{items.length ? `${formatKcal(sub.calories)} kcal` : 'Nothing logged'}</Text></View>
-            <Pressable testID={`add-food-${meal}`} accessibilityRole="button" accessibilityLabel={`Add food to ${MEAL_LABELS[meal]}`} onPress={() => add(meal)} style={[styles.dayButton, { backgroundColor: t.elevated }]}><Ionicons name="add" size={26} color={t.accentDark} /></Pressable>
+            <Pressable testID={`add-food-${meal}`} accessibilityRole="button" accessibilityLabel={`Add food to ${MEAL_LABELS[meal]}`} onPress={() => add(meal)} style={[styles.dayButton, { backgroundColor: t.elevated }]}><Ionicons name="add" size={26} color={t.text} /></Pressable>
           </View>
           {items.map(entry => <Card key={entry.id} style={styles.entry}>
             <View style={{ flex: 1 }}>
@@ -71,25 +69,20 @@ export default function FoodScreen() {
     </ScrollView>
     {undo && <View style={[styles.toast, { backgroundColor: t.surface, borderColor: t.border }]}>
       <Text style={{ color: t.text, flex: 1 }} numberOfLines={1}>Removed {undo.foodName}</Text>
-      <Pressable testID="undo-delete-food" accessibilityRole="button" accessibilityLabel="Undo remove" onPress={restore} style={styles.undo}><Text style={{ color: t.accentDark, fontWeight: '800' }}>Undo</Text></Pressable>
+      <Pressable testID="undo-delete-food" accessibilityRole="button" accessibilityLabel="Undo remove" onPress={restore} style={styles.undo}><Text style={{ color: t.text, fontWeight: '800' }}>Undo</Text></Pressable>
     </View>}
   </Screen>;
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 20, paddingBottom: 140, gap: 14 },
-  title: { fontSize: 32, fontWeight: '900' },
+  content: { padding: 16, paddingBottom: 140, gap: 14 },
   dayRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   dayButton: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   dayLabelButton: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   dayLabel: { fontSize: 19, fontWeight: '800' },
-  eyebrow: { fontSize: 12, fontWeight: '900', letterSpacing: 1.4 },
-  kcal: { fontSize: 44, fontWeight: '900', marginTop: 4 },
+  kcal: { ...display(44), marginTop: 4 },
   kcalUnit: { fontSize: 18, fontWeight: '700' },
-  macros: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  macro: { flex: 1, borderRadius: 12, padding: 12 },
-  macroValue: { fontSize: 18, fontWeight: '800' },
-  macroLabel: { fontSize: 12, marginTop: 2 },
+  macros: { marginTop: 14 },
   meal: { gap: 8, marginTop: 6 },
   mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   mealTitle: { fontSize: 20, fontWeight: '800' },

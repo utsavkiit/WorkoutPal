@@ -130,3 +130,6 @@ export const searchTokens = (query: string) => searchKey(query).split(' ').filte
 
 /** Escapes LIKE wildcards; pair with `ESCAPE '\\'`. */
 export const escapeLike = (text: string) => text.replace(/[\\%_]/g, ch => `\\${ch}`);
+
+/** The meal that fits the time of day, so logging starts in the right place. */
+export const defaultMeal = (hour = new Date().getHours()): Meal => (hour < 11 ? 'breakfast' : hour < 15 ? 'lunch' : hour < 21 ? 'dinner' : 'snack');

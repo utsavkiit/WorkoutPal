@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from "react";
-import {
-  Alert,
-  FlatList,
-  Keyboard,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, FlatList, Keyboard, Pressable, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../../src/components/Text";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ExercisePicker } from "../../src/components/ExercisePicker";
@@ -94,7 +86,7 @@ export default function RoutineEditor() {
           hitSlop={12}
           onPress={save}
         >
-          <Text style={[styles.save, { color: t.accentDark }]}>Save</Text>
+          <Text style={[styles.save, { color: t.text }]}>Save</Text>
         </Pressable>
       </View>
       <TextInput
@@ -169,7 +161,7 @@ export default function RoutineEditor() {
                 <Ionicons
                   name="add-circle-outline"
                   size={25}
-                  color={t.accentDark}
+                  color={t.text}
                 />
               </Pressable>
             </View>
