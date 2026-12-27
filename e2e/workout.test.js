@@ -1,5 +1,13 @@
 const { device, element, by, expect, waitFor } = require('detox');
 
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
+function pendingFoodWrites() {
+  const container = execFileSync('xcrun', ['simctl', 'get_app_container', device.id, 'com.utsavmehta.workoutpal', 'data'], { encoding: 'utf8' }).trim();
+  const rows = execFileSync('sqlite3', ['-json', path.join(container, 'Documents/SQLite/workoutpal.db'), "SELECT entity, json_extract(payload,'$.deleted_at') AS deleted_at FROM outbox WHERE entity IN ('food','food_log_entry')"], { encoding: 'utf8' });
+  return JSON.parse(rows || '[]');
+}
+
 const visible = async (target) => waitFor(target).toBeVisible().withTimeout(15000);
 
 async function launch() {
@@ -368,6 +376,7 @@ describe('Local workout persistence', () => {
     await expect(element(by.id('food-total-calories'))).toHaveText('0 kcal');
     await element(by.id('undo-delete-food')).tap();
     await expect(element(by.id('food-total-calories'))).toHaveText('200 kcal');
+    if (!pendingFoodWrites().some(row => row.entity === 'food_log_entry' && row.deleted_at === null)) throw new Error('Undo must leave a durable cloud snapshot');
     await element(by.id('food-prev-day')).tap();
     await expect(element(by.id('food-total-calories'))).toHaveText('0 kcal');
   });

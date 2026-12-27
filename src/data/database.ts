@@ -1,3 +1,4 @@
+import { foodSyncSnapshot, mergeFoodSyncRow, FoodSyncEntity, FoodSyncRow } from './foodSync';
 import { planSchema, readPlans, insertPlan, readRuns, insertRun, readDecisions, insertDecision, assignSession, upsertSessionAssignment, unassignSession } from './planStore';
 import { TrainingPlan, PlanAssignment, selectPlan, weekStart, nextWeek, planProgress, dayFromRoutine } from '../plans/model';
 import { PlanRun, proposalIsStale } from '../plans/coaching';
@@ -626,7 +627,11 @@ async function enqueueWithDatabase(db: Pick<SQLite.SQLiteDatabase, 'runAsync'>, 
 export async function enqueue(entity: string, entityId: string, operation: string, payload: unknown) { const db = await database(); await enqueueWithDatabase(db, entity, entityId, operation, payload); }
 async function enqueueRoutine(id: string) { const routine = await getRoutine(id); if (routine) await enqueue('routine', id, 'snapshot', routine); }
 async function enqueueWorkout(id: string) { const workout = await getWorkout(id); if (workout) await enqueue('workout', id, 'snapshot', workout); }
-export async function getOutbox() { const db = await database(); return db.getAllAsync<OutboxRow>('SELECT * FROM outbox ORDER BY created_at, rowid LIMIT 50'); }
+export async function getOutbox(ownerId?: string) {
+  const db = await database();
+  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry') OR json_extract(payload,'$.owner_id')=?" : '';
+  return db.getAllAsync<OutboxRow>(`SELECT * FROM outbox ${ownerFilter} ORDER BY created_at, rowid LIMIT 50`, ...(ownerId ? [ownerId] : []));
+}
 export async function completeOutbox(id: string) { const db = await database(); await db.runAsync('DELETE FROM outbox WHERE id=?', id); }
 export async function failOutbox(id: string, error: string) { const db = await database(); await db.runAsync('UPDATE outbox SET attempts=attempts+1,last_error=? WHERE id=?', error, id); }
 export async function attachLocalOwner(ownerId: string) {
@@ -651,6 +656,19 @@ export async function attachLocalOwner(ownerId: string) {
     await db.runAsync('UPDATE coach_chat_messages SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE fitness_feed_feedback SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await attachFoodOwner(db, ownerId);
+    // Upgrade existing local-only installs once per owner, including archived foods and tombstones.
+    const key = `cloud_sync_v1:${ownerId}`;
+    const backfilled = await db.getFirstAsync('SELECT value FROM food_catalog_state WHERE key=?', key);
+    for (const [entity, table] of [['food', 'foods'], ['food_log_entry', 'food_log_entries']] as const) {
+      const rows = await db.getAllAsync<{ id: string }>(`SELECT id FROM ${table} WHERE owner_id=? ${entity === 'food' ? "AND source='custom'" : ''} ${backfilled ? 'AND id IN (SELECT entity_id FROM outbox WHERE entity=?)' : ''}`, ...(backfilled ? [ownerId, entity] : [ownerId]));
+      for (const row of rows) {
+        const snapshot = await foodSyncSnapshot(db, entity, row.id);
+        // Claim pending payloads as well as rows. Do not reset attempts for already owned items.
+        const pending = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM outbox WHERE entity=? AND entity_id=?', entity, row.id);
+        if (!pending || !JSON.parse(pending.payload).owner_id) await enqueueWithDatabase(db, entity, row.id, 'snapshot', snapshot);
+      }
+    }
+    await db.runAsync('INSERT OR REPLACE INTO food_catalog_state (key,value) VALUES (?,?)', key, '1');
   }));
 }
 
@@ -1418,9 +1436,23 @@ export async function undoFeedNotUseful(cardId: string): Promise<void> {
 
 // ---------------------------------------------------------------------------
 // Food logging. The USDA catalog is bundled and seeded on first use (not at
-// startup, so cold launch is unaffected). Foods and log entries live only in
-// SQLite on this phone: nothing here is queued in the outbox or sent to Supabase.
+// startup, so cold launch is unaffected). Mutations and outbox snapshots commit
+// atomically; network requests never block a local save.
 // ---------------------------------------------------------------------------
+
+let foodSessionOwner: string | null = null;
+export function setFoodSessionOwner(ownerId: string | null) { foodSessionOwner = ownerId; }
+async function queueFood(db: SQLite.SQLiteDatabase, entity: FoodSyncEntity, id: string) {
+  const snapshot = await foodSyncSnapshot(db, entity, id);
+  if (snapshot) await enqueueWithDatabase(db, entity, id, 'snapshot', snapshot);
+}
+export async function mergeFoodRemoteData(foods: FoodSyncRow[], entries: FoodSyncRow[], ownerId: string) {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    for (const row of foods) await mergeFoodSyncRow(db, 'food', row, ownerId);
+    for (const row of entries) await mergeFoodSyncRow(db, 'food_log_entry', row, ownerId);
+  }));
+}
 
 let foodCatalogPromise: Promise<void> | null = null;
 
@@ -1449,7 +1481,8 @@ export async function createCustomFood(input: CustomFoodInput): Promise<Food> {
   const db = await database(); const id = makeId(); const at = now();
   let created!: Food;
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
-    created = await insertCustomFood(db, input, null, id, at);
+    created = await insertCustomFood(db, input, foodSessionOwner, id, at);
+    await queueFood(db, 'food', id);
   }));
   return created;
 }
@@ -1465,7 +1498,7 @@ export async function keepBrandedFood(food: BrandedFood): Promise<Food> {
 export async function archiveFood(id: string): Promise<void> {
   const db = await database(); const at = now();
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
-    await archiveCustomFood(db, id, at);
+    if (await archiveCustomFood(db, id, at)) await queueFood(db, 'food', id);
   }));
 }
 
@@ -1473,7 +1506,8 @@ export async function logFoodEntry(input: { food: Food; quantity: number; meal: 
   const db = await database(); const id = makeId(); const at = now();
   let entry!: FoodLogEntry;
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
-    entry = await logFoodIn(db, { ...input, id, at, ownerId: null });
+    entry = await logFoodIn(db, { ...input, id, at, ownerId: foodSessionOwner });
+    await queueFood(db, 'food_log_entry', id);
   }));
   return entry;
 }
@@ -1481,13 +1515,13 @@ export async function logFoodEntry(input: { food: Food; quantity: number; meal: 
 export async function deleteFoodEntry(id: string): Promise<void> {
   const db = await database(); const at = now();
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
-    await softDeleteEntry(db, id, at);
+    if (await softDeleteEntry(db, id, at)) await queueFood(db, 'food_log_entry', id);
   }));
 }
 
 export async function undoDeleteFoodEntry(id: string): Promise<void> {
   const db = await database(); const at = now();
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
-    await restoreEntry(db, id, at);
+    if (await restoreEntry(db, id, at)) await queueFood(db, 'food_log_entry', id);
   }));
 }

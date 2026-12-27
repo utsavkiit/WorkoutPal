@@ -21,7 +21,7 @@ type Online = { state: 'idle' | 'loading' } | { state: 'done'; foods: BrandedFoo
 const asMeal = (value: unknown): Meal => (MEALS.includes(value as Meal) ? (value as Meal) : 'snack');
 
 export default function AddFood() {
-  const t = useTheme(); const router = useRouter(); const { refresh } = useApp();
+  const t = useTheme(); const router = useRouter(); const { refresh, syncNow } = useApp();
   const params = useLocalSearchParams<{ day?: string; meal?: string }>();
   const day = typeof params.day === 'string' && isDayKey(params.day) ? params.day : localDayKey();
   const [meal, setMeal] = useState<Meal>(asMeal(params.meal));
@@ -55,7 +55,7 @@ export default function AddFood() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [brandQuery, attempt]);
 
-  const done = () => { refresh(); router.back(); };
+  const done = () => { refresh(); void syncNow().catch(console.warn); router.back(); };
   const pick = (item: Food) => { Keyboard.dismiss(); setFood(item); setMode('log'); };
   const pickBranded = async (item: BrandedFood) => { try { pick(await keepBrandedFood(item)); } catch (error) { Alert.alert('Could not open food', error instanceof Error ? error.message : String(error)); } };
   const showRecents = !query.trim() && scope === 'all';
@@ -96,9 +96,9 @@ export default function AddFood() {
               {scope === 'branded' && <Text style={[styles.sub, { color: t.secondary, textAlign: 'center' }]}>Brand data: USDA FoodData Central. Check the label if it matters.</Text>}
             </View>} />}
       </>}
-      {mode === 'log' && food && <LogPanel food={food} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); setMode('search'); }}
+      {mode === 'log' && food && <LogPanel food={food} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); void syncNow().catch(console.warn); setMode('search'); }}
         onLog={async (quantity) => { setSaving(true); try { await logFoodEntry({ food, quantity, meal, day }); done(); } catch (error) { Alert.alert('Could not log food', error instanceof Error ? error.message : String(error)); setSaving(false); } }} />}
-      {mode === 'create' && <CreateForm initialName={query} onCreated={created => { refresh(); pick(created); }} />}
+      {mode === 'create' && <CreateForm initialName={query} onCreated={created => { refresh(); void syncNow().catch(console.warn); pick(created); }} />}
     </KeyboardAvoidingView>
   </Screen>;
 }

@@ -125,6 +125,7 @@ export async function saveBrandedFood(db: DB, food: BrandedFood, at: string): Pr
 export async function archiveCustomFood(db: DB, id: string, at: string): Promise<Food | null> {
   const food = await getFood(db, id);
   if (!food || food.source !== 'custom' || food.archived) return null;
+  at = new Date(Math.max(Date.parse(at), Date.parse(food.updatedAt) + 1)).toISOString();
   await db.runAsync("UPDATE foods SET archived=1, updated_at=? WHERE id=? AND source='custom'", at, id);
   return getFood(db, id);
 }
@@ -157,6 +158,7 @@ export async function listEntries(db: DB, day: string): Promise<FoodLogEntry[]> 
 export async function softDeleteEntry(db: DB, id: string, at: string): Promise<FoodLogEntry | null> {
   const entry = await getEntry(db, id);
   if (!entry || entry.deletedAt) return null;
+  at = new Date(Math.max(Date.parse(at), Date.parse(entry.updatedAt) + 1)).toISOString();
   await db.runAsync('UPDATE food_log_entries SET deleted_at=?, updated_at=? WHERE id=?', at, at, id);
   return getEntry(db, id);
 }
@@ -165,6 +167,7 @@ export async function softDeleteEntry(db: DB, id: string, at: string): Promise<F
 export async function restoreEntry(db: DB, id: string, at: string): Promise<FoodLogEntry | null> {
   const entry = await getEntry(db, id);
   if (!entry || !entry.deletedAt) return null;
+  at = new Date(Math.max(Date.parse(at), Date.parse(entry.updatedAt) + 1)).toISOString();
   await db.runAsync('UPDATE food_log_entries SET deleted_at=NULL, updated_at=? WHERE id=?', at, id);
   return getEntry(db, id);
 }

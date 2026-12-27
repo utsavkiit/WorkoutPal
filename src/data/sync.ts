@@ -1,6 +1,7 @@
+import { foodSyncTable, pullFoodRows } from './foodSync';
 import * as Network from 'expo-network';
 import { Session } from '@supabase/supabase-js';
-import { attachLocalOwner, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
+import { attachLocalOwner, mergeFoodRemoteData, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
 import { supabase } from './supabase';
 import { Routine, WorkoutSession } from '../types';
 import { RemoteFeedCardRow } from './feedStore';
@@ -16,6 +17,19 @@ const errorMessage = (error: unknown) => {
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
   try { return JSON.stringify(error); } catch { return String(error); }
 };
+
+// Drain upgrades spanning multiple batches, but attempt each failed item only once per sync.
+async function* pendingOutbox(ownerId: string) {
+  const attempted = new Set<string>();
+  while (true) {
+    const batch = (await getOutbox(ownerId)).filter(item => !attempted.has(item.id));
+    if (!batch.length) return;
+    for (const item of batch) {
+      attempted.add(item.id);
+      yield item;
+    }
+  }
+}
 
 export async function pushPending(session: Session) {
   if (!supabase) return 'offline' as const;
@@ -33,10 +47,15 @@ export async function pushPending(session: Session) {
   }
   await mergeWorkoutDeletions((deletions.data ?? []).map(row => row.id));
   let failed = false;
-  for (const item of await getOutbox()) {
+  for await (const item of pendingOutbox(session.user.id)) {
     try {
       const payload = JSON.parse(item.payload);
-      if (item.entity === 'training_plan') {
+      if (item.entity === 'food' || item.entity === 'food_log_entry') {
+        // Never relabel another account's queued data as the current user.
+        if (payload.owner_id !== session.user.id) continue;
+        const { error } = await client.from(foodSyncTable(item.entity)).upsert(payload, { onConflict: 'id' });
+        if (error) throw error;
+      } else if (item.entity === 'training_plan') {
         const {error} = await supabase.from('training_plans').upsert({id:payload.id,owner_id:session.user.id,payload},{onConflict:'id',ignoreDuplicates:true}); if(error)throw error;
       } else if(item.entity === 'coach_plan_adoption') {
         const {error}=await supabase.rpc('adopt_training_plan',{p_plan:payload.plan,p_decision:payload.decision});if(error)throw error;
@@ -235,6 +254,12 @@ export async function pushPending(session: Session) {
         workoutSets: (workouts.data ?? []).reduce((total, workout) => total + (workout.workout_exercises ?? []).reduce((exerciseTotal: number, exercise: any) => exerciseTotal + (exercise.workout_sets?.length ?? 0), 0), 0),
       });
     }
+  }
+  if (!failed) {
+    try {
+      const [foods, entries] = await Promise.all([pullFoodRows(client, 'food', session.user.id), pullFoodRows(client, 'food_log_entry', session.user.id)]);
+      await mergeFoodRemoteData(foods, entries, session.user.id);
+    } catch (error) { failed = true; console.error('[sync] food pull failed:', errorMessage(error)); }
   }
   return failed ? 'error' as const : 'idle' as const;
 }

@@ -12,7 +12,7 @@ import { FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, defaultMeal, formatKc
 import { useTheme } from '../../src/theme';
 
 export default function FoodScreen() {
-  const t = useTheme(); const router = useRouter(); const { revision, refresh } = useApp();
+  const t = useTheme(); const router = useRouter(); const { revision, refresh, syncNow } = useApp();
   const [day, setDay] = useState(localDayKey());
   const [entries, setEntries] = useState<FoodLogEntry[]>([]);
   const [undo, setUndo] = useState<FoodLogEntry | null>(null);
@@ -27,11 +27,11 @@ export default function FoodScreen() {
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
 
   const remove = async (entry: FoodLogEntry) => {
-    await deleteFoodEntry(entry.id); refresh(); setUndo(entry);
+    await deleteFoodEntry(entry.id); refresh(); void syncNow().catch(console.warn); setUndo(entry);
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndo(null), 6000);
   };
-  const restore = async () => { if (!undo) return; const id = undo.id; setUndo(null); await undoDeleteFoodEntry(id); refresh(); };
+  const restore = async () => { if (!undo) return; const id = undo.id; setUndo(null); await undoDeleteFoodEntry(id); refresh(); void syncNow().catch(console.warn); };
   const add = (meal: Meal) => router.push({ pathname: '/food/add', params: { day, meal } });
 
   const total = totalMacros(entries);
