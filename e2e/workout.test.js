@@ -427,6 +427,44 @@ describe('Local workout persistence', () => {
     await expect(element(by.id('food-calorie-left'))).not.toExist();
   });
 
+  it('collapses and expands one meal at a time without changing the totals', async () => {
+    const logBanana = async meal => {
+      await waitFor(element(by.id(`add-food-${meal}`))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
+      await element(by.id(`add-food-${meal}`)).tap();
+      await element(by.id('food-search')).replaceText('bananas raw');
+      await visible(element(by.label('Select Bananas, raw')));
+      await element(by.label('Select Bananas, raw')).tap();
+      await visible(element(by.id('log-food')));
+      await element(by.id('food-unit-grams')).tap();
+      await element(by.id('food-quantity')).replaceText('225');
+      await element(by.id('log-food')).tap();
+      await visible(element(by.id('screen-food-title')));
+    };
+    const rows = async count => {
+      const found = element(by.label('Delete Bananas, raw'));
+      if (count === 0) return expect(found).not.toExist();
+      // Detox ignores the index in existence checks, so count the matches. It lists `elements` only for several.
+      const matches = await found.getAttributes(); const shown = matches.elements ? matches.elements.length : 1;
+      if (shown !== count) throw new Error(`Expected ${count} logged foods to show, found ${shown}`);
+    };
+    await element(by.id('tab-food')).tap();
+    await expect(element(by.id('meal-toggle-breakfast'))).not.toExist();
+    await logBanana('breakfast');
+    await logBanana('lunch');
+    await rows(2);
+
+    await waitFor(element(by.id('meal-toggle-breakfast'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
+    await element(by.id('meal-toggle-breakfast')).tap();
+    await rows(1);
+    await expect(element(by.label('Breakfast, 1 food, 200 calories'))).toExist();
+    await expect(element(by.id('food-total-calories'))).toHaveText('401 kcal');
+    await waitFor(element(by.id('meal-toggle-lunch'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
+    await element(by.id('meal-toggle-lunch')).tap();
+    await rows(0);
+    await element(by.id('meal-toggle-breakfast')).tap();
+    await rows(1);
+  });
+
   it('creates a custom food, validates input, logs it, and finds it under My foods after restart', async () => {
     await element(by.id('tab-food')).tap();
     await element(by.id('add-food')).tap();
