@@ -53,6 +53,19 @@ target 'WorkoutPal' do
   )
 
   post_install do |installer|
+    # fmt 11.0.2 bundled with RN 0.81 fails with Apple Clang 21+.
+    # https://github.com/fmtlib/fmt/issues/4740
+    # Its detection block overrides compiler -D flags; retain runtime validation.
+    fmt_header = File.join(installer.sandbox.root, 'fmt/include/fmt/base.h')
+    if File.exist?(fmt_header)
+      original = File.read(fmt_header)
+      patched = original.gsub(/^(#\s*define FMT_USE_CONSTEVAL) 1$/, '\1 0')
+      if patched != original
+        File.chmod(0644, fmt_header)
+        File.write(fmt_header, patched)
+      end
+    end
+
     react_native_post_install(
       installer,
       config[:reactNativePath],
