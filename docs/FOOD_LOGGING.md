@@ -18,6 +18,7 @@ The **Food** tab replaced the Coach tab. Coach reviews and recommendations open 
 
 - Each is a nullable column on `foods` (per serving) and `food_log_entries` (for the amount logged). **Null means unknown, never zero.** Analysis must not count null as 0.
 - Day totals add up what is known and say "From 2 of 5 foods" when some foods lack a value.
+- Tapping a nutrient on the Food tab lists the foods it came from, largest first, with each one's share of the total. A food logged more than once is one row, foods with none are left out, and foods without data are named under "No data".
 - Omega-3 is ALA + EPA + DPA + DHA. SR Legacy often has only total 18:3, which is then used for ALA. There is no Daily Value for omega-3 or total sugar.
 - Vitamin A is mcg RAE and folate is mcg DFE (total folate where USDA has no DFE). Brand records that give vitamin A only in IU are left unknown, because the conversion depends on the source.
 - Entries logged before this existed keep null nutrients; they are not back-filled. A brand saved earlier gains its nutrients when it is picked again from an online search.
@@ -39,6 +40,7 @@ Food → **Medications and supplements** (also on Progress) lists what the user 
 
 - Frequency is every day, certain weekdays, every few days (counted from the day it was added, or restarted), or as needed, with times a day for all but the last.
 - Supplements can list the nutrients in one dose. They count toward the Food tab's vitamin and mineral totals on scheduled days up to today, labelled "from supplements". As-needed items and medications never count. A supplement also logged as a food would count twice.
+- Tapping a nutrient lists the foods it came from, with supplements as one line, so the shares add up.
 - When the name is a single tracked vitamin or mineral, the form offers to use the dose as the nutrient amount.
 - Items live in `user_regimen` (`src/data/regimenStore.ts`), **temporal and append-only** like goals. A change can be backdated, but not to before the item's previous change. Past days keep the version they had.
 - In Supabase, query `user_regimen_periods`. The current list is `valid_to is null and active`. `nutrients` uses the food log's column names.

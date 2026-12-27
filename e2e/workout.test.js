@@ -449,6 +449,9 @@ describe('Local workout persistence', () => {
     await element(by.id('food-micros-toggle')).tap();
     await visible(element(by.id('food-micros-zincMg')));
     await expect(element(by.id('food-micros-zincMg'))).toHaveText('15 mg');
+    await element(by.id('food-micros-zincMg-row')).tap();
+    await visible(element(by.id('food-micros-zincMg-source-supplements')));
+    await element(by.id('food-micros-zincMg-row')).tap();
 
     await element(by.id('open-regimen')).tap();
     await element(by.id('regimen-Zinc')).tap();
@@ -496,6 +499,12 @@ describe('Local workout persistence', () => {
     await waitFor(element(by.id('food-micros-fiberG'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
     await expect(element(by.id('food-micros-fiberG'))).toHaveText('7 g');
     await expect(element(by.id('food-micros-ironMg'))).not.toExist();
+    await element(by.id('food-micros-fiberG-row')).tap();
+    await waitFor(element(by.id('food-micros-fiberG-source-0'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
+    await expect(element(by.label('Protein shake, 7 g, 100% of the total'))).toExist();
+    await element(by.id('food-micros-fiberG-row')).tap();
+    await expect(element(by.id('food-micros-fiberG-sources'))).not.toExist();
+    await waitFor(element(by.id('food-micros-toggle'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'up');
     await element(by.id('food-micros-toggle')).tap();
     await element(by.id('add-food')).tap();
     await element(by.id('food-scope-custom')).tap();

@@ -61,7 +61,7 @@ export default function FoodScreen() {
         {goals?.calories != null && <View style={styles.goal}><CalorieGoal idPrefix="food" calories={total.calories} goal={goals.calories} /></View>}
         <View style={styles.macros}><MacroRow idPrefix="food-total-" total={total} goals={goals} /></View>
       </Card>
-      {(entries.length > 0 || micros.length > 0) && <Micronutrients idPrefix="food-micros" totals={micros} goals={goals?.micros} />}
+      {(entries.length > 0 || micros.length > 0) && <Micronutrients idPrefix="food-micros" totals={micros} entries={entries} goals={goals?.micros} />}
       <Card style={styles.regimen}><ListRow first testID="open-regimen" title="Medications and supplements" detail={taking.length ? taking.map(item => item.name).join(', ') : 'Add what you take. No daily logging.'} onPress={() => router.push('/regimen')} /></Card>
       <PrimaryButton testID="add-food" title="Add food" onPress={() => add(defaultMeal())} />
       {MEALS.map(meal => {

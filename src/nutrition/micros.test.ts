@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MICRONUTRIENTS, MICRO_COLUMNS, cleanMicros, formatMicro, microColumnValues, microErrors, microsFromColumns, microsFromFdc, microsFromTuple, scaleMicros, totalMicros } from './micros';
+import { MICRONUTRIENTS, MICRO_COLUMNS, cleanMicros, formatMicro, formatShare, microColumnValues, microErrors, microSources, microsFromColumns, microsFromFdc, microsFromTuple, scaleMicros, totalMicros } from './micros';
 
 const nutrient = (key: string) => MICRONUTRIENTS.find(n => n.key === key)!;
 
@@ -54,4 +54,16 @@ test('formatting and limits', () => {
   assert.deepEqual([0, 0.044, 2.44, 99.96, 1840.4].map(formatMicro), ['0', '0.04', '2.4', '100', '1840']);
   assert.deepEqual(microErrors({ fiberG: 5 }), []);
   assert.equal(microErrors({ fiberG: -1, sodiumMg: NaN, vitaminDMcg: 60000 }).length, 3);
+});
+
+test('a nutrient lists the foods it came from, largest first, and names the foods without data', () => {
+  const food = (foodId: string, micros: object, deletedAt: string | null = null) => ({ foodId, foodName: `Food ${foodId}`, micros, deletedAt });
+  const entries = [food('a', { ironMg: 1 }), food('b', { ironMg: 4 }), food('a', { ironMg: 1.5 }), food('c', { ironMg: 0 }), food('d', {}), food('d', {}), food('e', { ironMg: 9 }, 'deleted')];
+  const { foods, unknown } = microSources(entries, 'ironMg');
+  assert.deepEqual(foods.map(f => [f.name, f.amount]), [['Food b', 4], ['Food a', 2.5]], 'repeat logs are combined; zero and deleted are left out');
+  assert.deepEqual(unknown, ['Food d']);
+  const [iron] = totalMicros(entries);
+  assert.equal(foods.reduce((sum, f) => sum + f.amount, 0), iron.amount, 'the rows add up to the total shown');
+  assert.deepEqual(microSources([], 'ironMg'), { foods: [], unknown: [] });
+  assert.deepEqual([formatShare(4, 6.5), formatShare(0.01, 6.5), formatShare(0, 0)], ['62%', '<1%', '0%']);
 });
