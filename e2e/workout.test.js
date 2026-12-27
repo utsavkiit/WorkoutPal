@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 function pendingFoodWrites() {
   const container = execFileSync('xcrun', ['simctl', 'get_app_container', device.id, 'com.utsavmehta.workoutpal', 'data'], { encoding: 'utf8' }).trim();
-  const rows = execFileSync('sqlite3', ['-json', path.join(container, 'Documents/SQLite/workoutpal.db'), "SELECT entity, json_extract(payload,'$.deleted_at') AS deleted_at FROM outbox WHERE entity IN ('food','food_log_entry')"], { encoding: 'utf8' });
+  const rows = execFileSync('sqlite3', ['-json', path.join(container, 'Documents/SQLite/workoutpal.db'), "SELECT entity, json_extract(payload,'$.deleted_at') AS deleted_at, json_extract(payload,'$.confidence') AS confidence FROM outbox WHERE entity IN ('food','food_log_entry')"], { encoding: 'utf8' });
   return JSON.parse(rows || '[]');
 }
 
@@ -362,6 +362,8 @@ describe('Local workout persistence', () => {
     await element(by.id('food-unit-grams')).tap();
     await element(by.id('food-quantity')).replaceText('225');
     await expect(element(by.id('log-food-calories'))).toHaveText('200 kcal');
+    await waitFor(element(by.id('food-confidence-medium'))).toBeVisible().whileElement(by.id('log-food-scroll')).scroll(120, 'down');
+    await element(by.id('food-confidence-medium')).tap();
     await element(by.id('log-food')).tap();
     await visible(element(by.id('screen-food-title')));
     await expect(element(by.id('food-total-calories'))).toHaveText('200 kcal');
@@ -372,11 +374,16 @@ describe('Local workout persistence', () => {
     await element(by.id('tab-food')).tap();
     await expect(element(by.id('food-total-calories'))).toHaveText('200 kcal');
 
+    await expect(element(by.label('Medium confidence in Bananas, raw'))).toBeVisible();
+    await element(by.id('entry-confidence-medium')).tap();
+    await element(by.text('Low')).tap();
+    await visible(element(by.id('entry-confidence-low')));
+
     await element(by.label('Delete Bananas, raw')).tap();
     await expect(element(by.id('food-total-calories'))).toHaveText('0 kcal');
     await element(by.id('undo-delete-food')).tap();
     await expect(element(by.id('food-total-calories'))).toHaveText('200 kcal');
-    if (!pendingFoodWrites().some(row => row.entity === 'food_log_entry' && row.deleted_at === null)) throw new Error('Undo must leave a durable cloud snapshot');
+    if (!pendingFoodWrites().some(row => row.entity === 'food_log_entry' && row.deleted_at === null && row.confidence === 'low')) throw new Error('Undo must leave a durable cloud snapshot');
     await element(by.id('food-prev-day')).tap();
     await expect(element(by.id('food-total-calories'))).toHaveText('0 kcal');
   });

@@ -47,7 +47,7 @@ test("food logging through the production database: lazy USDA seed, brands, undo
 
   const [banana] = await db.searchFoodCatalog({ query: "bananas raw" });
   assert.equal(banana.name, "Bananas, raw");
-  const entry = await db.logFoodEntry({ food: banana, quantity: 0.5, meal: "breakfast", day: "2026-12-24" });
+  const entry = await db.logFoodEntry({ food: banana, quantity: 0.5, meal: "breakfast", confidence: "high", day: "2026-12-24" });
   assert.deepEqual([entry.calories, entry.proteinG], [100.2, 1.3]);
 
   const mine = await db.createCustomFood({ name: "Protein shake", servingLabel: "1 bottle", servingGrams: 330, calories: 160, proteinG: 30, carbsG: 4, fatG: 3 });
@@ -60,7 +60,7 @@ test("food logging through the production database: lazy USDA seed, brands, undo
   assert.equal((await db.listFoodLog("2026-12-24")).length, 1);
 
   // Archiving a custom food hides it from search but keeps logged history.
-  const shakeEntry = await db.logFoodEntry({ food: mine, quantity: 1, meal: "snack", day: "2026-12-24" });
+  const shakeEntry = await db.logFoodEntry({ food: mine, quantity: 1, meal: "snack", confidence: "high", day: "2026-12-24" });
   await db.archiveFood(mine.id);
   assert.deepEqual(await db.searchFoodCatalog({ query: "shake", scope: "custom" }), []);
   assert.equal((await db.listFoodLog("2026-12-24")).find(e => e.id === shakeEntry.id)?.foodName, "Protein shake");
@@ -76,7 +76,7 @@ test("food logging through the production database: lazy USDA seed, brands, undo
   const yogurt = await db.keepBrandedFood(branded);
   assert.equal((await db.keepBrandedFood(branded)).id, yogurt.id);
   assert.deepEqual((await db.searchFoodCatalog({ query: "chobani", scope: "branded" })).map(f => f.id), [yogurt.id]);
-  assert.equal((await db.logFoodEntry({ food: yogurt, quantity: 1, meal: "snack", day: "2026-12-25" })).foodName, "Chobani Vanilla Greek Yogurt");
+  assert.equal((await db.logFoodEntry({ food: yogurt, quantity: 1, meal: "snack", confidence: "high", day: "2026-12-25" })).foodName, "Chobani Vanilla Greek Yogurt");
 
   assert.equal(outboxCount(), queuedBefore + 4, "only custom foods and log snapshots are queued");
   const pending = await db.getOutbox();
@@ -125,7 +125,7 @@ test('upgrades local-only food data, retries durably, and merges cloud snapshots
   const beforeFailure = (await db.listFoodLog('2026-12-25')).length;
   raw.exec("CREATE TRIGGER fail_food_outbox BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'outbox unavailable'); END");
   const [banana] = await db.searchFoodCatalog({ query: 'bananas raw' });
-  await assert.rejects(db.logFoodEntry({ food: banana, quantity: 1, meal: 'lunch', day: '2026-12-25' }), /outbox unavailable/);
+  await assert.rejects(db.logFoodEntry({ food: banana, quantity: 1, meal: 'lunch', confidence: "high", day: '2026-12-25' }), /outbox unavailable/);
   assert.equal((await db.listFoodLog('2026-12-25')).length, beforeFailure, 'row and outbox commit atomically');
   raw.exec('DROP TRIGGER fail_food_outbox');
 });
@@ -148,4 +148,27 @@ test('a fresh device restores custom foods and meal snapshots even without a cat
   assert.equal(outboxCount(), pendingBefore, 'remote merges do not echo back to the server');
   await db.mergeFoodRemoteData([], [{ ...entry, food_name: 'Server tie winner' }], 'user-1');
   assert.equal((await db.listFoodLog('2026-12-23'))[0].foodName, 'Server tie winner', 'equal timestamps converge on the acknowledged server snapshot');
+});
+
+test('rating an entry queues its new confidence, and pulls restore it', async () => {
+  const db = await import('./database');
+  const { foodSyncSnapshot } = await import('./foodSync');
+  raw.exec('DELETE FROM outbox');
+  db.setFoodSessionOwner('user-1');
+  const [banana] = await db.searchFoodCatalog({ query: 'bananas raw' });
+  const entry = await db.logFoodEntry({ food: banana, quantity: 1, meal: 'dinner', confidence: 'medium', day: '2026-12-20' });
+  const queued = async () => JSON.parse((await db.getOutbox('user-1')).find(p => p.entity_id === entry.id)!.payload);
+  assert.equal((await queued()).confidence, 'medium');
+  await db.rateFoodEntry(entry.id, 'low');
+  assert.equal((await queued()).confidence, 'low');
+  const snapshot = (await foodSyncSnapshot((globalThis as any).__foodTestSQLite, 'food_log_entry', entry.id))!;
+  raw.exec('DELETE FROM outbox');
+  await db.rateFoodEntry(entry.id, 'low');
+  assert.equal(outboxCount(), 0, 'an unchanged level is not sent again');
+  const later = { ...snapshot, updated_at: '2090-01-01T00:00:00+00:00' };
+  await db.mergeFoodRemoteData([], [{ ...later, confidence: 'high' }], 'user-1');
+  assert.equal((await db.listFoodLog('2026-12-20'))[0].confidence, 'high');
+  const { confidence: _omitted, ...unrated } = later;
+  await db.mergeFoodRemoteData([], [{ ...unrated, id: 'unrated-entry' } as any], 'user-1');
+  assert.equal((await db.listFoodLog('2026-12-20')).find(e => e.id === 'unrated-entry')?.confidence, null);
 });

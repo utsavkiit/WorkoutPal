@@ -44,6 +44,8 @@ import {
 import { FEED_FIXTURE_WIRES } from '../feed/fixtures';
 import {
   foodSchema,
+  upgradeFoodSchema,
+  setEntryConfidence,
   seedUsdaFoods,
   searchFoods as searchFoodsIn,
   listRecentFoods as listRecentFoodsIn,
@@ -59,7 +61,7 @@ import {
   FoodSearchOptions,
 } from './foodStore';
 import { BrandedFood } from '../nutrition/brandedFoods';
-import { CustomFoodInput, Food, FoodLogEntry, Meal, UsdaFoodRow } from '../nutrition/food';
+import { Confidence, CustomFoodInput, Food, FoodLogEntry, Meal, UsdaFoodRow } from '../nutrition/food';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let initializePromise: Promise<void> | null = null;
@@ -214,6 +216,7 @@ CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(se
 async function initializeDatabaseOnce() {
   const db = await database();
   await db.execAsync(schema + planSchema + feedSchema + foodSchema);
+  await upgradeFoodSchema(db);
   const pref = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM preferences');
   if (!pref?.count) await db.runAsync('INSERT INTO preferences VALUES (?, ?, ?, ?)', 'local', 'lb', 90, now());
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
@@ -1502,7 +1505,7 @@ export async function archiveFood(id: string): Promise<void> {
   }));
 }
 
-export async function logFoodEntry(input: { food: Food; quantity: number; meal: Meal; day: string }): Promise<FoodLogEntry> {
+export async function logFoodEntry(input: { food: Food; quantity: number; meal: Meal; confidence: Confidence; day: string }): Promise<FoodLogEntry> {
   const db = await database(); const id = makeId(); const at = now();
   let entry!: FoodLogEntry;
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
@@ -1510,6 +1513,13 @@ export async function logFoodEntry(input: { food: Food; quantity: number; meal: 
     await queueFood(db, 'food_log_entry', id);
   }));
   return entry;
+}
+
+export async function rateFoodEntry(id: string, confidence: Confidence): Promise<void> {
+  const db = await database(); const at = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    if (await setEntryConfidence(db, id, confidence, at)) await queueFood(db, 'food_log_entry', id);
+  }));
 }
 
 export async function deleteFoodEntry(id: string): Promise<void> {

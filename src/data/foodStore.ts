@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { BrandedFood, brandedDisplayName } from '../nutrition/brandedFoods';
-import { Food, FoodLogEntry, FoodSource, Macros, Meal, MEALS, UsdaFoodRow, CustomFoodInput, escapeLike, scaleMacros, searchKey, searchTokens, usdaFoodId, validateCustomFood, isDayKey } from '../nutrition/food';
+import { CONFIDENCES, Confidence, Food, FoodLogEntry, FoodSource, Macros, Meal, MEALS, UsdaFoodRow, CustomFoodInput, escapeLike, scaleMacros, searchKey, searchTokens, usdaFoodId, validateCustomFood, isDayKey } from '../nutrition/food';
 
 type DB = Pick<SQLiteDatabase, 'runAsync' | 'getAllAsync' | 'getFirstAsync'>;
 
@@ -20,22 +20,29 @@ CREATE TABLE IF NOT EXISTS food_log_entries (
   serving_label TEXT NOT NULL, serving_grams REAL, quantity REAL NOT NULL CHECK (quantity > 0),
   calories REAL NOT NULL, protein_g REAL NOT NULL, carbs_g REAL NOT NULL, fat_g REAL NOT NULL,
   meal TEXT NOT NULL CHECK (meal IN ('breakfast','lunch','dinner','snack')), logged_on TEXT NOT NULL,
-  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
+  confidence TEXT CHECK (confidence IN ('high','medium','low'))
 );
 CREATE INDEX IF NOT EXISTS food_log_day ON food_log_entries(logged_on, created_at);
 CREATE INDEX IF NOT EXISTS food_log_food ON food_log_entries(food_id, created_at);
 CREATE TABLE IF NOT EXISTS food_catalog_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
+/** Adds columns that CREATE TABLE IF NOT EXISTS cannot add to an existing install. Safe to run on every launch. */
+export async function upgradeFoodSchema(db: DB): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(food_log_entries)');
+  if (!columns.some(column => column.name === 'confidence')) await db.runAsync("ALTER TABLE food_log_entries ADD COLUMN confidence TEXT CHECK (confidence IN ('high','medium','low'))");
+}
+
 export const USDA_CATALOG_VERSION = 'sr-legacy-2018-04';
 const SEED_CHUNK = 60;
 const SEED_EPOCH = '2018-04-01T00:00:00.000Z';
 
 type FoodRow = { id: string; owner_id: string | null; name: string; source: FoodSource; fdc_id: number | null; category: string | null; brand: string | null; serving_label: string; serving_grams: number | null; calories: number; protein_g: number; carbs_g: number; fat_g: number; archived: number; created_at: string; updated_at: string };
-type EntryRow = { id: string; owner_id: string | null; food_id: string; food_name: string; serving_label: string; serving_grams: number | null; quantity: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; meal: Meal; logged_on: string; created_at: string; updated_at: string; deleted_at: string | null };
+type EntryRow = { id: string; owner_id: string | null; food_id: string; food_name: string; serving_label: string; serving_grams: number | null; quantity: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; meal: Meal; confidence: Confidence | null; logged_on: string; created_at: string; updated_at: string; deleted_at: string | null };
 
 const toFood = (r: FoodRow): Food => ({ id: r.id, ownerId: r.owner_id, name: r.name, source: r.source, fdcId: r.fdc_id, category: r.category, brand: r.brand, servingLabel: r.serving_label, servingGrams: r.serving_grams, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, archived: !!r.archived, createdAt: r.created_at, updatedAt: r.updated_at });
-const toEntry = (r: EntryRow): FoodLogEntry => ({ id: r.id, ownerId: r.owner_id, foodId: r.food_id, foodName: r.food_name, servingLabel: r.serving_label, servingGrams: r.serving_grams, quantity: r.quantity, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, meal: r.meal, loggedOn: r.logged_on, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at });
+const toEntry = (r: EntryRow): FoodLogEntry => ({ id: r.id, ownerId: r.owner_id, foodId: r.food_id, foodName: r.food_name, servingLabel: r.serving_label, servingGrams: r.serving_grams, quantity: r.quantity, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, meal: r.meal, confidence: r.confidence, loggedOn: r.logged_on, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at });
 
 /**
  * Inserts the bundled USDA catalog once per catalog version. Re-running with the
@@ -130,17 +137,18 @@ export async function archiveCustomFood(db: DB, id: string, at: string): Promise
   return getFood(db, id);
 }
 
-export interface LogFoodInput { food: Food; quantity: number; meal: Meal; day: string; id: string; at: string; ownerId: string | null }
+export interface LogFoodInput { food: Food; quantity: number; meal: Meal; confidence: Confidence; day: string; id: string; at: string; ownerId: string | null }
 
 export async function logFood(db: DB, input: LogFoodInput): Promise<FoodLogEntry> {
-  const { food, quantity, meal, day, id, at, ownerId } = input;
+  const { food, quantity, meal, confidence, day, id, at, ownerId } = input;
   if (!(Number.isFinite(quantity) && quantity > 0)) throw new Error('Enter an amount greater than zero.');
   if (!MEALS.includes(meal)) throw new Error('Choose a meal.');
+  if (!CONFIDENCES.includes(confidence)) throw new Error('Choose a confidence level.');
   if (!isDayKey(day)) throw new Error('Invalid date.');
   const macros: Macros = scaleMacros(food, quantity);
   await db.runAsync(
-    'INSERT INTO food_log_entries (id,owner_id,food_id,food_name,serving_label,serving_grams,quantity,calories,protein_g,carbs_g,fat_g,meal,logged_on,created_at,updated_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)',
-    id, ownerId, food.id, brandedDisplayName(food), food.servingLabel, food.servingGrams, quantity, macros.calories, macros.proteinG, macros.carbsG, macros.fatG, meal, day, at, at,
+    'INSERT INTO food_log_entries (id,owner_id,food_id,food_name,serving_label,serving_grams,quantity,calories,protein_g,carbs_g,fat_g,meal,confidence,logged_on,created_at,updated_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)',
+    id, ownerId, food.id, brandedDisplayName(food), food.servingLabel, food.servingGrams, quantity, macros.calories, macros.proteinG, macros.carbsG, macros.fatG, meal, confidence, day, at, at,
   );
   return (await getEntry(db, id))!;
 }
@@ -153,6 +161,16 @@ export async function getEntry(db: DB, id: string): Promise<FoodLogEntry | null>
 export async function listEntries(db: DB, day: string): Promise<FoodLogEntry[]> {
   const rows = await db.getAllAsync<EntryRow>('SELECT * FROM food_log_entries WHERE logged_on=? AND deleted_at IS NULL ORDER BY created_at, rowid', day);
   return rows.map(toEntry);
+}
+
+/** Rates or re-rates an entry; nutrition is untouched. Returns null when nothing changed. */
+export async function setEntryConfidence(db: DB, id: string, confidence: Confidence, at: string): Promise<FoodLogEntry | null> {
+  if (!CONFIDENCES.includes(confidence)) throw new Error('Choose a confidence level.');
+  const entry = await getEntry(db, id);
+  if (!entry || entry.deletedAt || entry.confidence === confidence) return null;
+  at = new Date(Math.max(Date.parse(at), Date.parse(entry.updatedAt) + 1)).toISOString();
+  await db.runAsync('UPDATE food_log_entries SET confidence=?, updated_at=? WHERE id=?', confidence, at, id);
+  return getEntry(db, id);
 }
 
 export async function softDeleteEntry(db: DB, id: string, at: string): Promise<FoodLogEntry | null> {

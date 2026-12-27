@@ -20,6 +20,15 @@ begin
   if exists(select from public.food_log_entries where deleted_at is null) or exists(select from public.foods where not archived) then raise exception 'Stale snapshot resurrected data'; end if;
   update public.food_log_entries set deleted_at=null,updated_at='2026-03-01';
   if exists(select from public.food_log_entries where deleted_at is not null) then raise exception 'Newer undo failed'; end if;
+  -- Confidence: older rows are unrated, only the three levels are accepted, and a snapshot without the field keeps it.
+  if exists(select from public.food_log_entries where confidence is not null) then raise exception 'Existing log was rated'; end if;
+  update public.food_log_entries set confidence='medium',updated_at='2026-03-02';
+  update public.food_log_entries set quantity=1,updated_at='2026-03-03';
+  if (select confidence from public.food_log_entries) is distinct from 'medium' then raise exception 'Confidence not kept'; end if;
+  begin
+    update public.food_log_entries set confidence='certain',updated_at='2026-03-04';
+    raise exception 'Invalid confidence allowed';
+  exception when check_violation then null; end;
   update public.food_log_entries set food_name='Cross owner' where owner_id='fa000000-0000-4000-8000-000000000002';
   get diagnostics n = row_count;
   if n <> 0 then raise exception 'Cross owner update allowed'; end if;

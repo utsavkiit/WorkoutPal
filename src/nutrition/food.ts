@@ -5,6 +5,16 @@ export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export const MEALS: readonly Meal[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 export const MEAL_LABELS: Record<Meal, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks' };
 
+/** How far the logged calories can be trusted: weighed or labelled food is high, a restaurant is medium, a friend's home is low. */
+export type Confidence = 'high' | 'medium' | 'low';
+export const CONFIDENCES: readonly Confidence[] = ['high', 'medium', 'low'];
+export const CONFIDENCE_LABELS: Record<Confidence, string> = { high: 'High', medium: 'Medium', low: 'Low' };
+export const CONFIDENCE_HINTS: Record<Confidence, string> = {
+  high: 'You know the calories, like a labelled or weighed food.',
+  medium: 'A fair estimate, like a restaurant meal.',
+  low: 'A rough guess, like a meal at a friend’s place.',
+};
+
 /** Nutrients for exactly one serving of the food. */
 export interface Macros { calories: number; proteinG: number; carbsG: number; fatG: number }
 
@@ -35,6 +45,8 @@ export interface FoodLogEntry extends Macros {
   /** Number of servings. Gram entries are converted to servings at log time. */
   quantity: number;
   meal: Meal;
+  /** Null for entries logged before confidence existed. */
+  confidence: Confidence | null;
   /** Local calendar day, YYYY-MM-DD. */
   loggedOn: string;
   createdAt: string;
