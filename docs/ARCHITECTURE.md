@@ -216,6 +216,7 @@ name under each plate from the full day name, so nothing extra is stored.
 | Food domain | Serving maths, day keys, search keys, branded-record parsing and validation | `src/nutrition/food.ts`, `src/nutrition/brandedFoods.ts` |
 | Food persistence | SQLite-first saves with atomic outbox snapshots; custom foods and meal logs sync to owner-protected Supabase tables | `src/data/foodStore.ts`, `src/data/foodSync.ts`, `src/data/database.ts` |
 | Food UI | Day log and add/search flow | `app/(tabs)/food.tsx`, `app/food/add.tsx` |
+| Goals | Daily nutrition goals set in the weekly review; temporal, append-only rows synced to Supabase | `src/nutrition/goals.ts`, `src/data/goalStore.ts`, `app/coach/nutrition.tsx` |
 | Brand lookup | Signed-in proxy to USDA FoodData Central Branded data; holds `FDC_API_KEY` server-side and stores nothing | `src/services/foodBrands.ts`, `supabase/functions/food-brands/` |
 | Coach UI | Chat composer, history, retry, feedback, New chat, memories, candidates, summaries, and open threads | `src/components/CoachChat.tsx`, `app/coach/memories.tsx` |
 | Chat orchestration | Starts turns, reads local context, invokes functions, validates replies, triggers consolidation | `src/services/coachChat.ts` |
@@ -761,3 +762,7 @@ Weekly-plan generations record an explicit low reasoning effort and a 16,384-tok
 The first authenticated sync queues existing custom foods and all meal-log snapshots, including archived foods and deleted entries. A per-owner SQLite marker makes this upgrade repeat-safe. New saves, deletes and Undo commit with their outbox snapshot, then request sync without delaying the UI. Shared USDA and branded reference rows remain local; meal logs contain their food name, serving and nutrient snapshot and need no catalog foreign key.
 
 Supabase `foods` and `food_log_entries` use owner RLS and soft deletion. Timestamp guards reject stale replay, while newer Undo updates restore entries. Pulls paginate the full food history, normalize timestamps, and preserve pending local writes. Outbox selection excludes other accounts’ food records. Validate ownership and replay with `supabase/tests/food_sync.sql` (rollback-only).
+
+### User goals
+
+`user_goals` holds one row per goal (domain, metric, target, unit, `valid_from`) in SQLite and Supabase. Rows are never updated: a newer row for the same metric supersedes the older one, and a null target ends the goal. The app reads the latest row at or before the day being shown, so history keeps the goals it had. Each new row commits with its outbox item, uploads as an insert that ignores duplicates, and pulls add only unknown ids, so devices cannot conflict. Goals set before signing in are claimed at the first sync. Supabase grants only select and insert to the owner, and the `user_goal_periods` view (security invoker) derives `valid_to` and `superseded_by`. Training goals remain in `coaching_profiles`; the `strength` domain is reserved and not written yet. Validate with `supabase/tests/user_goals.sql` (rollback-only).

@@ -388,6 +388,45 @@ describe('Local workout persistence', () => {
     await expect(element(by.id('food-total-calories'))).toHaveText('0 kcal');
   });
 
+  it('sets daily goals in the weekly review and tracks food against them after restart', async () => {
+    await openCoach();
+    await visible(element(by.id('open-nutrition-goals')));
+    await element(by.id('open-nutrition-goals')).tap();
+    await visible(element(by.id('goal-calories')));
+    await element(by.id('goal-calories')).replaceText('0');
+    await element(by.id('save-goals')).tap();
+    await visible(element(by.id('goals-error')));
+    await element(by.id('goal-calories')).replaceText('2000');
+    await element(by.id('goal-proteinG')).replaceText('150');
+    await element(by.id('save-goals')).tap();
+    await visible(element(by.id('goals-card-calories')));
+    await expect(element(by.id('goals-card-calories'))).toHaveText('2000 kcal a day');
+    await element(by.label('Back')).tap();
+
+    await element(by.id('tab-food')).tap();
+    await visible(element(by.id('food-calorie-left')));
+    await expect(element(by.id('food-calorie-left'))).toHaveText('2000 left');
+    await element(by.id('add-food-breakfast')).tap();
+    await element(by.id('food-search')).replaceText('bananas raw');
+    await visible(element(by.label('Select Bananas, raw')));
+    await element(by.label('Select Bananas, raw')).tap();
+    await element(by.id('food-unit-grams')).tap();
+    await element(by.id('food-quantity')).replaceText('225');
+    await element(by.id('log-food')).tap();
+    await visible(element(by.id('food-calorie-left')));
+    await expect(element(by.id('food-calorie-left'))).toHaveText('1800 left');
+
+    await device.terminateApp();
+    await launch();
+    await element(by.id('tab-food')).tap();
+    await visible(element(by.id('food-calorie-left')));
+    await expect(element(by.id('food-calorie-left'))).toHaveText('1800 left');
+    await expect(element(by.id('food-total-protein-goal'))).toHaveText('of 150 g');
+    // Yesterday had no goals, and setting them today does not change that.
+    await element(by.id('food-prev-day')).tap();
+    await expect(element(by.id('food-calorie-left'))).not.toExist();
+  });
+
   it('creates a custom food, validates input, logs it, and finds it under My foods after restart', async () => {
     await element(by.id('tab-food')).tap();
     await element(by.id('add-food')).tap();

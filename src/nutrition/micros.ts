@@ -104,8 +104,6 @@ export function totalMicros(entries: readonly { micros: Micros; deletedAt?: stri
   });
 }
 
-/** Percent of the FDA Daily Value, or null where there is none. */
-export const percentDailyValue = (nutrient: MicroNutrient, amount: number): number | null => (nutrient.dailyValue === null ? null : Math.round((amount / nutrient.dailyValue) * 100));
 
 /** Small amounts keep enough digits to be useful: 0.04 g omega-3, 2.4 mcg B12, 1840 mg sodium. */
 export function formatMicro(value: number): string {

@@ -60,6 +60,8 @@ import {
   saveBrandedFood,
   FoodSearchOptions,
 } from './foodStore';
+import { UserGoalRow, attachGoalOwner, goalSchema, goalsForDay, mergeUserGoal, saveGoals } from './goalStore';
+import { NutritionGoals, NutritionGoalsInput } from '../nutrition/goals';
 import { BrandedFood } from '../nutrition/brandedFoods';
 import { Confidence, CustomFoodInput, Food, FoodLogEntry, Meal, UsdaFoodRow } from '../nutrition/food';
 
@@ -215,7 +217,7 @@ CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(se
 
 async function initializeDatabaseOnce() {
   const db = await database();
-  await db.execAsync(schema + planSchema + feedSchema + foodSchema);
+  await db.execAsync(schema + planSchema + feedSchema + foodSchema + goalSchema);
   await upgradeFoodSchema(db);
   const pref = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM preferences');
   if (!pref?.count) await db.runAsync('INSERT INTO preferences VALUES (?, ?, ?, ?)', 'local', 'lb', 90, now());
@@ -632,7 +634,7 @@ async function enqueueRoutine(id: string) { const routine = await getRoutine(id)
 async function enqueueWorkout(id: string) { const workout = await getWorkout(id); if (workout) await enqueue('workout', id, 'snapshot', workout); }
 export async function getOutbox(ownerId?: string) {
   const db = await database();
-  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry') OR json_extract(payload,'$.owner_id')=?" : '';
+  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry','user_goal') OR json_extract(payload,'$.owner_id')=?" : '';
   return db.getAllAsync<OutboxRow>(`SELECT * FROM outbox ${ownerFilter} ORDER BY created_at, rowid LIMIT 50`, ...(ownerId ? [ownerId] : []));
 }
 export async function completeOutbox(id: string) { const db = await database(); await db.runAsync('DELETE FROM outbox WHERE id=?', id); }
@@ -659,6 +661,7 @@ export async function attachLocalOwner(ownerId: string) {
     await db.runAsync('UPDATE coach_chat_messages SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await db.runAsync('UPDATE fitness_feed_feedback SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await attachFoodOwner(db, ownerId);
+    for (const row of await attachGoalOwner(db, ownerId)) await enqueueWithDatabase(db, 'user_goal', row.id, 'insert', row);
     // Upgrade existing local-only installs once per owner, including archived foods and tombstones.
     const key = `cloud_sync_v1:${ownerId}`;
     const backfilled = await db.getFirstAsync('SELECT value FROM food_catalog_state WHERE key=?', key);
@@ -1534,4 +1537,20 @@ export async function undoDeleteFoodEntry(id: string): Promise<void> {
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
     if (await restoreEntry(db, id, at)) await queueFood(db, 'food_log_entry', id);
   }));
+}
+
+/** The daily goals in force on a day, or null when none had been set by then. */
+export async function getNutritionGoals(day: string): Promise<NutritionGoals | null> { return goalsForDay(await database(), day, foodSessionOwner); }
+
+/** Saves goals that apply from `day` on. Each change supersedes the old goal, which stays as history for earlier days. */
+export async function saveNutritionGoals(input: NutritionGoalsInput, day: string): Promise<void> {
+  const db = await database(); const at = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    for (const row of await saveGoals(db, input, { day, at, ownerId: foodSessionOwner, makeId })) await enqueueWithDatabase(db, 'user_goal', row.id, 'insert', row);
+  }));
+}
+
+export async function mergeUserGoals(rows: UserGoalRow[], ownerId: string): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { for (const row of rows) await mergeUserGoal(db, row, ownerId); }));
 }

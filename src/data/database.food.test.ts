@@ -177,3 +177,44 @@ test('rating an entry queues its new confidence, and pulls restore it', async ()
   await db.mergeFoodRemoteData([], [{ ...unrated, id: 'unrated-entry' } as any], 'user-1');
   assert.equal((await db.listFoodLog('2026-12-20')).find(e => e.id === 'unrated-entry')?.confidence, null);
 });
+
+test('a new goal supersedes the old one from its day on, keeps history, and survives sync', async () => {
+  const db = await import('./database');
+  raw.exec('DELETE FROM outbox');
+  db.setFoodSessionOwner(null);
+  const goals = (over = {}) => ({ calories: 2200, proteinG: 160, carbsG: null, fatG: null, micros: { fiberG: 35 }, ...over });
+  const rows = () => raw.prepare('SELECT * FROM user_goals ORDER BY metric, valid_from, created_at').all() as any[];
+  await db.saveNutritionGoals(goals(), '2026-12-10');
+  assert.equal(await db.getNutritionGoals('2026-12-09'), null, 'days before the first goal have none');
+  assert.deepEqual(await db.getNutritionGoals('2026-12-10'), goals());
+  assert.equal(outboxCount(), 3, 'one row per goal, each queued');
+
+  await db.saveNutritionGoals(goals(), '2026-12-17');
+  assert.equal(rows().length, 3, 'saving without a change adds nothing');
+  await db.saveNutritionGoals(goals({ calories: 2000, proteinG: null }), '2026-12-17');
+  assert.deepEqual(await db.getNutritionGoals('2026-12-16'), goals(), 'past days keep the goals they had');
+  assert.deepEqual(await db.getNutritionGoals('2026-12-30'), goals({ calories: 2000, proteinG: null }));
+  assert.equal(rows().length, 5, 'the old rows stay, and removing a goal is a row too');
+  await db.saveNutritionGoals(goals({ calories: 1900, proteinG: null }), '2026-12-17');
+  assert.equal((await db.getNutritionGoals('2026-12-17'))?.calories, 1900, 'the latest save on the same day wins');
+  await assert.rejects(db.saveNutritionGoals(goals({ calories: -1 }), '2026-12-18'), /Calories must be/);
+
+  // Goals set before signing in are claimed with their queued rows.
+  await db.attachLocalOwner('user-1');
+  const queued = (await db.getOutbox('user-1')).filter(p => p.entity === 'user_goal').map(p => JSON.parse(p.payload));
+  assert.equal(queued.length, 6);
+  assert.ok(queued.every(p => p.owner_id === 'user-1'));
+  assert.equal((await db.getOutbox('other')).filter(p => p.entity === 'user_goal').length, 0);
+
+  // A pull adds rows from another device, and never rewrites or duplicates existing ones.
+  db.setFoodSessionOwner('user-1');
+  const remote = { ...queued.find(p => p.metric === 'calories'), id: 'other-device', target: 2500, valid_from: '2026-12-20', created_at: '2026-12-20T08:00:00+00:00' };
+  await db.mergeUserGoals([...queued.map(p => ({ ...p, target: 1 })), remote], 'user-1');
+  assert.equal(rows().length, 7);
+  assert.equal((await db.getNutritionGoals('2026-12-19'))?.calories, 1900);
+  assert.equal((await db.getNutritionGoals('2026-12-20'))?.calories, 2500);
+  await assert.rejects(db.mergeUserGoals([remote], 'other'), /owner mismatch/);
+  db.setFoodSessionOwner('other');
+  assert.equal(await db.getNutritionGoals('2026-12-20'), null, 'another account on this phone does not see them');
+  db.setFoodSessionOwner('user-1');
+});

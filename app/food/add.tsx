@@ -8,7 +8,7 @@ import { ConfidenceIcon } from '../../src/components/ConfidenceIcon';
 import { Micronutrients } from '../../src/components/Micronutrients';
 import { Card, PrimaryButton, Screen } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
-import { archiveFood, createCustomFood, ensureFoodCatalog, keepBrandedFood, listRecentFoods, logFoodEntry, searchFoodCatalog } from '../../src/data/database';
+import { archiveFood, createCustomFood, ensureFoodCatalog, getNutritionGoals, keepBrandedFood, listRecentFoods, logFoodEntry, searchFoodCatalog } from '../../src/data/database';
 import { BrandedFood, normalizeBrandQuery } from '../../src/nutrition/brandedFoods';
 import { searchBrandedFoods } from '../../src/services/foodBrands';
 import { CONFIDENCES, CONFIDENCE_HINTS, CONFIDENCE_LABELS, Confidence, Food, MEALS, MEAL_LABELS, Meal, QuantityUnit, formatKcal, formatMacro, isDayKey, localDayKey, parseNumberField, parseOptionalField, quantityToServings, scaleMacros, usdaFoodId } from '../../src/nutrition/food';
@@ -35,6 +35,9 @@ export default function AddFood() {
   const [food, setFood] = useState<Food | null>(null);
   const [saving, setSaving] = useState(false);
   const [online, setOnline] = useState<Online>({ state: 'idle' }); const [attempt, setAttempt] = useState(0);
+
+  const [goals, setGoals] = useState<Micros>();
+  useEffect(() => { getNutritionGoals(day).then(next => setGoals(next?.micros)).catch(console.warn); }, [day]);
 
   const loadCatalog = useCallback(() => { setCatalog('loading'); ensureFoodCatalog().then(() => setCatalog('ready')).catch(error => { console.warn('[food] catalog failed:', error); setCatalog('error'); }); }, []);
   useEffect(loadCatalog, [loadCatalog]);
@@ -101,14 +104,14 @@ export default function AddFood() {
               {scope === 'branded' && <Text style={[styles.sub, { color: t.secondary, textAlign: 'center' }]}>Brand data: USDA FoodData Central. Check the label if it matters.</Text>}
             </View>} />}
       </>}
-      {mode === 'log' && food && <LogPanel food={food} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); void syncNow().catch(console.warn); setMode('search'); }}
+      {mode === 'log' && food && <LogPanel food={food} goals={goals} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); void syncNow().catch(console.warn); setMode('search'); }}
         onLog={async (quantity, confidence) => { setSaving(true); try { await logFoodEntry({ food, quantity, meal, confidence, day }); done(); } catch (error) { Alert.alert('Could not log food', error instanceof Error ? error.message : String(error)); setSaving(false); } }} />}
       {mode === 'create' && <CreateForm initialName={query} onCreated={created => { refresh(); void syncNow().catch(console.warn); pick(created); }} />}
     </KeyboardAvoidingView>
   </Screen>;
 }
 
-function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: Food; meal: Meal; setMeal: (meal: Meal) => void; saving: boolean; onLog: (quantity: number, confidence: Confidence) => void; onRemoveFood: () => void }) {
+function LogPanel({ food, goals, meal, setMeal, saving, onLog, onRemoveFood }: { food: Food; goals?: Micros; meal: Meal; setMeal: (meal: Meal) => void; saving: boolean; onLog: (quantity: number, confidence: Confidence) => void; onRemoveFood: () => void }) {
   const t = useTheme();
   const canGrams = !!food.servingGrams;
   const [unit, setUnit] = useState<QuantityUnit>('servings');
@@ -141,7 +144,7 @@ function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: 
       <Text testID="log-food-calories" style={[styles.kcal, { color: t.text, fontSize: 28 }]}>{preview ? formatKcal(preview.calories) : '–'}<Text style={[styles.sub, { color: t.secondary }]}> kcal</Text></Text>
       <Text style={[styles.sub, { color: t.secondary, marginTop: 4 }]}>{preview ? `Protein ${formatMacro(preview.proteinG)} g · Carbs ${formatMacro(preview.carbsG)} g · Fat ${formatMacro(preview.fatG)} g` : 'Nutrition appears once the amount is valid.'}</Text>
     </Card>
-    {servings !== null && <Micronutrients idPrefix="log-food-micros" totals={micros} />}
+    {servings !== null && <Micronutrients idPrefix="log-food-micros" totals={micros} goals={goals} />}
     {food.source === 'custom' && <PrimaryButton testID="delete-custom-food" kind="danger" title="Delete this food" onPress={confirmRemove} />}
   </ScrollView>
   <View style={styles.footer}>
