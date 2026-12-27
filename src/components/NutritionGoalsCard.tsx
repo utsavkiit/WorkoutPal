@@ -24,7 +24,7 @@ export function NutritionGoalsCard() {
     <Text style={[styles.title, { color: t.text }]}>Daily nutrition goals</Text>
     {set && goals.calories !== null && <Text testID="goals-card-calories" style={[styles.calories, { color: t.text }]}>{formatKcal(goals.calories)} kcal a day</Text>}
     <Text testID="goals-card-detail" style={[styles.body, { color: t.secondary }]}>{!set ? 'Set the calories, macros, vitamins and minerals to aim for each day. The Food tab tracks against them.'
-      : [...macros, ...(micros ? [`${micros} ${micros === 1 ? 'vitamin or mineral' : 'vitamins and minerals'}`] : [])].join(' · ') || 'No macro goals yet.'}</Text>
+      : [...macros, ...(micros ? [`${micros} ${micros === 1 ? 'other nutrient' : 'other nutrients'}`] : [])].join(' · ') || 'No macro goals yet.'}</Text>
     <View style={styles.button}><PrimaryButton testID="open-nutrition-goals" kind="secondary" title={set ? 'Change daily goals' : 'Set daily goals'} onPress={() => router.push('/coach/nutrition')} /></View>
   </Card>;
 }

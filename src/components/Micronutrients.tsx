@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 16 },
   bar: { marginTop: 6 },
   sub: { fontSize: 13, marginTop: 1 },
-  amount: { fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  amount: { minWidth: 76, textAlign: 'right', fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
   percent: { width: 86, textAlign: 'right', fontSize: 14, fontVariant: ['tabular-nums'] },
   note: { fontSize: 13, lineHeight: 18, paddingBottom: 8 },
 });
