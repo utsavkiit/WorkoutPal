@@ -18,6 +18,7 @@ The **Food** tab replaced the Coach tab. Coach reviews and recommendations open 
 
 - Each is a nullable column on `foods` (per serving) and `food_log_entries` (for the amount logged). **Null means unknown, never zero.** Analysis must not count null as 0.
 - Day totals add up what is known and say "From 2 of 5 foods" when some foods lack a value.
+- Tapping a nutrient on the Food tab lists the foods it came from, largest first, with each one's share of the total. A food logged more than once is one row, foods with none are left out, and foods without data are named under "No data".
 - Omega-3 is ALA + EPA + DPA + DHA. SR Legacy often has only total 18:3, which is then used for ALA. There is no Daily Value for omega-3 or total sugar.
 - Vitamin A is mcg RAE and folate is mcg DFE (total folate where USDA has no DFE). Brand records that give vitamin A only in IU are left unknown, because the conversion depends on the source.
 - Entries logged before this existed keep null nutrients; they are not back-filled. A brand saved earlier gains its nutrients when it is picked again from an online search.
