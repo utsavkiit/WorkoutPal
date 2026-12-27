@@ -4,7 +4,7 @@ The **Food** tab replaced the Coach tab. Coach reviews and recommendations open 
 
 ## Behaviour
 
-- Day view (`app/(tabs)/food.tsx`): previous/next day, calorie and macro totals, four meals, delete with Undo.
+- Day view (`app/(tabs)/food.tsx`): previous/next day, calorie and macro totals, four meals, delete with Undo. Each meal with food in it collapses and expands on its own; meals start expanded, and the choice lasts until the app is closed.
 - Add flow (`app/food/add.tsx`, modal): search, recents, **All foods / US brands / My foods**, log by servings or grams, create a custom food.
 - Custom foods can be deleted (soft-archived). Entries already logged keep their own snapshot of name, serving and nutrients, so editing or removing a food never rewrites history.
 - Every log has a calorie confidence: **High** (labelled or weighed), **Medium** (restaurant) or **Low** (a friend's place). It belongs to the log, not the food, because the same dish can be weighed at home or guessed at when eating out. High is preselected. Each logged food shows signal bars with the level; tap them to change it.

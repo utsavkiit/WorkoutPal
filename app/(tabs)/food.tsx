@@ -22,6 +22,7 @@ export default function FoodScreen() {
   const [entries, setEntries] = useState<FoodLogEntry[]>([]);
   const [goals, setGoals] = useState<NutritionGoals | null>(null);
   const [undo, setUndo] = useState<FoodLogEntry | null>(null);
+  const [collapsed, setCollapsed] = useState<readonly Meal[]>([]);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const today = localDayKey();
 
@@ -42,6 +43,8 @@ export default function FoodScreen() {
   const chooseConfidence = (entry: FoodLogEntry) => Alert.alert('How sure are you of the calories?', entry.foodName, [...CONFIDENCES.map(level => ({ text: CONFIDENCE_LABELS[level], onPress: () => { void rate(entry, level).catch(console.warn); } })), { text: 'Cancel', style: 'cancel' as const }]);
   const add = (meal: Meal) => router.push({ pathname: '/food/add', params: { day, meal } });
 
+  const toggleMeal = (meal: Meal) => setCollapsed(current => current.includes(meal) ? current.filter(m => m !== meal) : [...current, meal]);
+
   const total = totalMacros(entries);
   return <Screen>
     <ScrollView testID="food-scroll" contentContainerStyle={styles.content}>
@@ -60,12 +63,18 @@ export default function FoodScreen() {
       <PrimaryButton testID="add-food" title="Add food" onPress={() => add(defaultMeal())} />
       {MEALS.map(meal => {
         const items = entries.filter(e => e.meal === meal); const sub = totalMacros(items);
+        const open = !collapsed.includes(meal); const count = `${items.length} ${items.length === 1 ? 'food' : 'foods'}`;
         return <View key={meal} style={styles.meal}>
           <View style={styles.mealHeader}>
-            <View style={{ flex: 1 }}><Text style={[styles.mealTitle, { color: t.text }]}>{MEAL_LABELS[meal]}</Text><Text style={[styles.mealSub, { color: t.secondary }]}>{items.length ? `${formatKcal(sub.calories)} kcal` : 'Nothing logged'}</Text></View>
+            {items.length > 0
+              ? <Pressable testID={`meal-toggle-${meal}`} accessibilityRole="button" accessibilityLabel={`${MEAL_LABELS[meal]}, ${count}, ${formatKcal(sub.calories)} calories`} accessibilityState={{ expanded: open }} onPress={() => toggleMeal(meal)} style={styles.mealToggle}>
+                <View style={{ flex: 1 }}><Text style={[styles.mealTitle, { color: t.text }]}>{MEAL_LABELS[meal]}</Text><Text style={[styles.mealSub, { color: t.secondary }]}>{count} · {formatKcal(sub.calories)} kcal</Text></View>
+                <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={22} color={t.secondary} />
+              </Pressable>
+              : <View style={{ flex: 1 }}><Text style={[styles.mealTitle, { color: t.text }]}>{MEAL_LABELS[meal]}</Text><Text style={[styles.mealSub, { color: t.secondary }]}>Nothing logged</Text></View>}
             <Pressable testID={`add-food-${meal}`} accessibilityRole="button" accessibilityLabel={`Add food to ${MEAL_LABELS[meal]}`} onPress={() => add(meal)} style={[styles.dayButton, { backgroundColor: t.elevated }]}><Ionicons name="add" size={26} color={t.text} /></Pressable>
           </View>
-          {items.map(entry => <Card key={entry.id} style={styles.entry}>
+          {open && items.map(entry => <Card key={entry.id} style={styles.entry}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.entryName, { color: t.text }]} numberOfLines={2}>{entry.foodName}</Text>
               <Text style={[styles.entrySub, { color: t.secondary }]} numberOfLines={2}>{formatQuantity(entry.quantity)} × {entry.servingLabel}</Text>
@@ -99,6 +108,7 @@ const styles = StyleSheet.create({
   macros: { marginTop: 14 },
   meal: { gap: 8, marginTop: 6 },
   mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  mealToggle: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
   mealTitle: { fontSize: 20, fontWeight: '800' },
   mealSub: { fontSize: 13, marginTop: 2 },
   entry: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
