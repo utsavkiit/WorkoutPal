@@ -10,8 +10,16 @@ const record = (over: Record<string, unknown> = {}) => ({ fdcId: 1, description:
 test('scales per-100 nutrients to the labelled serving and keeps only the newest copy of a product', () => {
   const foods = parseBrandedSearch(BRAND_SEARCH_FIXTURE, 'trailhouse oat bar');
   assert.deepEqual(foods.map(f => f.fdcId), [900002, 900003], 'older duplicate and record without nutrients are dropped');
-  assert.deepEqual(foods[0], { fdcId: 900002, name: 'Test Oat Bar, Honey', brand: 'Trailhouse', category: 'Snack Bars', servingLabel: '1 bar (40 g)', servingGrams: 40, calories: 180, proteinG: 4, carbsG: 26, fatG: 6 });
+  assert.deepEqual(foods[0], { fdcId: 900002, name: 'Test Oat Bar, Honey', brand: 'Trailhouse', category: 'Snack Bars', servingLabel: '1 bar (40 g)', servingGrams: 40, calories: 180, proteinG: 4, carbsG: 26, fatG: 6, micros: { fiberG: 4, sodiumMg: 100, vitaminDMcg: 2 } });
   assert.deepEqual([foods[1].servingLabel, foods[1].servingGrams, foods[1].calories], ['1 cup (240 ml)', null, 120], 'volume servings never pretend to be grams');
+});
+
+test('label nutrients scale with the serving, unknown ones stay unknown, and an older server reply still works', () => {
+  const [bar, drink] = parseBrandedSearch(BRAND_SEARCH_FIXTURE, 'trailhouse oat');
+  assert.deepEqual(drink.micros, {}, 'nothing reported is not zero');
+  const { micros: _micros, ...old } = bar;
+  assert.deepEqual(validateBrandedFoods({ foods: [old] })[0].micros, {});
+  assert.deepEqual(validateBrandedFoods({ foods: [{ ...bar, micros: { fiberG: 3, sodiumMg: 'lots', ironMg: -1, madeUp: 5 } }] })[0].micros, { fiberG: 3 });
 });
 
 test('products whose name or brand matches come before ingredient-only matches', () => {

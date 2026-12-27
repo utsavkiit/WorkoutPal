@@ -1,4 +1,5 @@
 // Pure food-logging domain rules. No I/O so they can be unit tested directly.
+import { Micros, cleanMicros, microErrors } from './micros';
 
 export type FoodSource = 'usda' | 'custom' | 'branded';
 export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack';
@@ -30,6 +31,8 @@ export interface Food extends Macros {
   servingLabel: string;
   /** Weight of one serving. Null for custom foods entered without a weight. */
   servingGrams: number | null;
+  /** Vitamins, minerals and more for one serving; only the ones that are known. */
+  micros: Micros;
   archived: boolean;
   createdAt: string;
   updatedAt: string;
@@ -44,6 +47,8 @@ export interface FoodLogEntry extends Macros {
   servingGrams: number | null;
   /** Number of servings. Gram entries are converted to servings at log time. */
   quantity: number;
+  /** Snapshot for the whole amount logged, like the macros. */
+  micros: Micros;
   meal: Meal;
   /** Null for entries logged before confidence existed. */
   confidence: Confidence | null;
@@ -55,7 +60,7 @@ export interface FoodLogEntry extends Macros {
 }
 
 /** Column order of the tuples in src/data/usdaFoods.json (see scripts/build-usda-foods.mjs). */
-export type UsdaFoodRow = [fdcId: number, name: string, category: string, servingLabel: string, servingGrams: number, calories: number, proteinG: number, carbsG: number, fatG: number];
+export type UsdaFoodRow = [fdcId: number, name: string, category: string, servingLabel: string, servingGrams: number, calories: number, proteinG: number, carbsG: number, fatG: number, micros?: (number | null)[]];
 
 export const MAX_QUANTITY = 1000;
 export const MAX_CALORIES_PER_SERVING = 5000;
@@ -95,7 +100,7 @@ export const formatQuantity = (quantity: number) => String(Math.round(quantity *
 export const formatKcal = (value: number) => String(Math.round(value));
 export const formatMacro = (value: number) => (Math.abs(value - Math.round(value)) < 0.05 ? String(Math.round(value)) : value.toFixed(1));
 
-export interface CustomFoodInput { name: string; servingLabel: string; servingGrams?: number | null; calories: number; proteinG: number; carbsG: number; fatG: number }
+export interface CustomFoodInput { name: string; servingLabel: string; servingGrams?: number | null; calories: number; proteinG: number; carbsG: number; fatG: number; micros?: Micros }
 export type CustomFoodValidation = { ok: true; value: Required<CustomFoodInput> } | { ok: false; errors: string[] };
 
 export function validateCustomFood(input: CustomFoodInput): CustomFoodValidation {
@@ -110,9 +115,13 @@ export function validateCustomFood(input: CustomFoodInput): CustomFoodValidation
   for (const [label, value] of [['Protein', input.proteinG], ['Carbs', input.carbsG], ['Fat', input.fatG]] as const) {
     if (!(Number.isFinite(value) && value >= 0 && value <= MAX_GRAMS_PER_SERVING_NUTRIENT)) errors.push(`${label} must be between 0 and ${MAX_GRAMS_PER_SERVING_NUTRIENT} g.`);
   }
+  errors.push(...microErrors(input.micros ?? {}));
   if (errors.length) return { ok: false, errors };
-  return { ok: true, value: { name, servingLabel, servingGrams, ...roundMacros({ calories: input.calories, proteinG: input.proteinG, carbsG: input.carbsG, fatG: input.fatG }) } };
+  return { ok: true, value: { name, servingLabel, servingGrams, ...roundMacros({ calories: input.calories, proteinG: input.proteinG, carbsG: input.carbsG, fatG: input.fatG }), micros: cleanMicros(input.micros) } };
 }
+
+/** Parses an optional nutrient field. Empty means unknown, so it is left out rather than saved as zero. */
+export const parseOptionalField = (raw: string): number | undefined => (raw.trim() === '' ? undefined : parseNumberField(raw));
 
 /** Parses an optional numeric form field. Empty is 0 for nutrients, null for optional weight. */
 export function parseNumberField(raw: string): number {

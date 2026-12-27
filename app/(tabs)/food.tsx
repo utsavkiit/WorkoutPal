@@ -3,6 +3,7 @@ import { display } from '../../src/typography';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { ConfidenceIcon } from '../../src/components/ConfidenceIcon';
 import { MacroRow } from '../../src/components/MacroRow';
+import { Micronutrients } from '../../src/components/Micronutrients';
 import { Text } from '../../src/components/Text';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +11,7 @@ import { Card, PrimaryButton, Screen, ScreenTitle } from '../../src/components/u
 import { useApp } from '../../src/context/AppContext';
 import { deleteFoodEntry, listFoodLog, rateFoodEntry, undoDeleteFoodEntry } from '../../src/data/database';
 import { CONFIDENCES, CONFIDENCE_LABELS, Confidence, FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, defaultMeal, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
+import { totalMicros } from '../../src/nutrition/micros';
 import { useTheme } from '../../src/theme';
 
 export default function FoodScreen() {
@@ -50,6 +52,7 @@ export default function FoodScreen() {
         <Text testID="food-total-calories" style={[styles.kcal, { color: t.text }]}>{formatKcal(total.calories)}<Text style={[styles.kcalUnit, { color: t.secondary }]}> kcal</Text></Text>
         <View style={styles.macros}><MacroRow idPrefix="food-total-" protein={`${formatMacro(total.proteinG)} g`} carbs={`${formatMacro(total.carbsG)} g`} fat={`${formatMacro(total.fatG)} g`} /></View>
       </Card>
+      {entries.length > 0 && <Micronutrients idPrefix="food-micros" totals={totalMicros(entries)} />}
       <PrimaryButton testID="add-food" title="Add food" onPress={() => add(defaultMeal())} />
       {MEALS.map(meal => {
         const items = entries.filter(e => e.meal === meal); const sub = totalMacros(items);

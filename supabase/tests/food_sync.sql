@@ -29,6 +29,11 @@ begin
     update public.food_log_entries set confidence='certain',updated_at='2026-03-04';
     raise exception 'Invalid confidence allowed';
   exception when check_violation then null; end;
+  -- Nutrients: older rows are unknown rather than zero, and a snapshot without the fields keeps them.
+  if exists(select from public.food_log_entries where vitamin_d_mcg is not null) or exists(select from public.foods where fiber_g is not null) then raise exception 'Existing rows were given nutrients'; end if;
+  update public.food_log_entries set vitamin_d_mcg=2.5,sodium_mg=0,updated_at='2026-03-05';
+  update public.food_log_entries set quantity=2,updated_at='2026-03-06';
+  if (select (vitamin_d_mcg,sodium_mg,iron_mg) is distinct from (2.5::float8,0::float8,null::float8) from public.food_log_entries) then raise exception 'Nutrients not kept'; end if;
   update public.food_log_entries set food_name='Cross owner' where owner_id='fa000000-0000-4000-8000-000000000002';
   get diagnostics n = row_count;
   if n <> 0 then raise exception 'Cross owner update allowed'; end if;

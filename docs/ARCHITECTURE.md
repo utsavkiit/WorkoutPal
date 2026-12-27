@@ -240,7 +240,8 @@ The **Food** tab replaces the Coach tab; Coach reviews open from Progress. Foods
 and log entries are saved to SQLite first; custom foods and log entries then sync
 to Supabase (see Food cloud backup), while USDA and picked brand foods stay on
 the phone. Each log entry carries a nullable `confidence` (`high`, `medium`,
-`low`) in both databases; null means it was never rated. The generic USDA catalog is bundled. Brand search is the only
+`low`) in both databases; null means it was never rated. Foods and entries also carry 21 nullable nutrient
+columns defined once in `src/nutrition/micros.ts`; null means unknown, not zero. The generic USDA catalog is bundled. Brand search is the only
 network step: the app sends the search text to `food-brands`, which checks for a
 signed-in user, calls USDA with the server-only `FDC_API_KEY`, and returns
 normalized foods. A food is written to SQLite when the user picks it. Failures

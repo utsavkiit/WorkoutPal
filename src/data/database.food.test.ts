@@ -72,11 +72,16 @@ test("food logging through the production database: lazy USDA seed, brands, undo
   assert.equal((raw.prepare("SELECT owner_id FROM food_log_entries WHERE id=?").get(entry.id) as any).owner_id, "user-1");
 
   // A picked brand is stored once and found again without a connection.
-  const branded = { fdcId: 2757738, name: "Vanilla Greek Yogurt", brand: "Chobani", category: "Yogurt", servingLabel: "150 g", servingGrams: 150, calories: 110, proteinG: 12, carbsG: 15, fatG: 0 };
+  const branded = { fdcId: 2757738, name: "Vanilla Greek Yogurt", brand: "Chobani", category: "Yogurt", servingLabel: "150 g", servingGrams: 150, calories: 110, proteinG: 12, carbsG: 15, fatG: 0, micros: { calciumMg: 150 } };
   const yogurt = await db.keepBrandedFood(branded);
   assert.equal((await db.keepBrandedFood(branded)).id, yogurt.id);
   assert.deepEqual((await db.searchFoodCatalog({ query: "chobani", scope: "branded" })).map(f => f.id), [yogurt.id]);
   assert.equal((await db.logFoodEntry({ food: yogurt, quantity: 1, meal: "snack", confidence: "high", day: "2026-12-25" })).foodName, "Chobani Vanilla Greek Yogurt");
+
+  const yogurtLog = (await db.listFoodLog('2026-12-25'))[0];
+  assert.deepEqual(yogurtLog.micros, { calciumMg: 150 });
+  const queued = JSON.parse((await db.getOutbox()).find(p => p.entity_id === yogurtLog.id)!.payload);
+  assert.deepEqual([queued.calcium_mg, queued.iron_mg], [150, null], 'unknown nutrients sync as null');
 
   assert.equal(outboxCount(), queuedBefore + 4, "only custom foods and log snapshots are queued");
   const pending = await db.getOutbox();

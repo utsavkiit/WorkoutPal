@@ -400,6 +400,10 @@ describe('Local workout persistence', () => {
     await element(by.id('custom-food-protein')).replaceText('30');
     await element(by.id('custom-food-carbs')).replaceText('4');
     await element(by.id('custom-food-fat')).replaceText('3');
+    await waitFor(element(by.id('custom-food-micros-toggle'))).toBeVisible().whileElement(by.id('custom-food-form')).scroll(120, 'down');
+    await element(by.id('custom-food-micros-toggle')).tap();
+    await waitFor(element(by.id('custom-food-fiberG'))).toBeVisible().whileElement(by.id('custom-food-form')).scroll(120, 'down');
+    await element(by.id('custom-food-fiberG')).replaceText('7');
     await element(by.id('save-custom-food')).tap();
     await visible(element(by.id('log-food')));
     await expect(element(by.id('log-food-name'))).toHaveText('Protein shake');
@@ -413,11 +417,16 @@ describe('Local workout persistence', () => {
     await launch();
     await element(by.id('tab-food')).tap();
     await expect(element(by.id('food-total-calories'))).toHaveText('160 kcal');
+    await element(by.id('food-micros-toggle')).tap();
+    await waitFor(element(by.id('food-micros-fiberG'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
+    await expect(element(by.id('food-micros-fiberG'))).toHaveText('7 g');
+    await expect(element(by.id('food-micros-ironMg'))).not.toExist();
+    await element(by.id('food-micros-toggle')).tap();
     await element(by.id('add-food')).tap();
     await element(by.id('food-scope-custom')).tap();
     await visible(element(by.label('Select Protein shake')));
     await element(by.label('Select Protein shake')).tap();
-    await visible(element(by.id('delete-custom-food')));
+    await waitFor(element(by.id('delete-custom-food'))).toBeVisible().whileElement(by.id('log-food-scroll')).scroll(120, 'down');
   });
 
   it('finds a brand online, logs it, and keeps it on the phone after restart', async () => {
