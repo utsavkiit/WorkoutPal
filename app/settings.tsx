@@ -113,6 +113,10 @@ export default function Settings() {
         <Card style={styles.rows}>
           <ListRow first title="My goals" label="Open My Goals" detail="Goals, constraints, privacy and weekly reviews" onPress={() => router.push("/coach/goals")} />
         </Card>
+        <Text style={[styles.section, { color: t.secondary }]}>Friends</Text>
+        <Card style={styles.rows}>
+          <ListRow first testID="open-friends" title="Friends" detail="Share food logs and split meals" onPress={() => router.push("/friends")} />
+        </Card>
         <Text style={[styles.section, { color: t.secondary }]}>Sync</Text>
         <Card>
           <View style={styles.syncRow}>

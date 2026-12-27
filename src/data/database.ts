@@ -1,4 +1,6 @@
 import { foodSyncSnapshot, mergeFoodSyncRow, FoodSyncEntity, FoodSyncRow } from './foodSync';
+import { deleteFriendEntry as deleteFriendEntryIn, forgetFriend, friendSchema, listFriendEntries, listFriends as listFriendsIn, logForFriend, mergeFriendEntries as mergeFriendEntriesIn, replaceFriends } from './friendStore';
+import { Friend, LogTarget, splitQuantity } from '../nutrition/sharing';
 import { planSchema, readPlans, insertPlan, readRuns, insertRun, readDecisions, insertDecision, assignSession, upsertSessionAssignment, unassignSession } from './planStore';
 import { TrainingPlan, PlanAssignment, selectPlan, weekStart, nextWeek, planProgress, dayFromRoutine } from '../plans/model';
 import { PlanRun, proposalIsStale } from '../plans/coaching';
@@ -217,7 +219,7 @@ CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(se
 
 async function initializeDatabaseOnce() {
   const db = await database();
-  await db.execAsync(schema + planSchema + feedSchema + foodSchema + goalSchema);
+  await db.execAsync(schema + planSchema + feedSchema + foodSchema + goalSchema + friendSchema);
   await upgradeFoodSchema(db);
   const pref = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM preferences');
   if (!pref?.count) await db.runAsync('INSERT INTO preferences VALUES (?, ?, ?, ?)', 'local', 'lb', 90, now());
@@ -634,7 +636,8 @@ async function enqueueRoutine(id: string) { const routine = await getRoutine(id)
 async function enqueueWorkout(id: string) { const workout = await getWorkout(id); if (workout) await enqueue('workout', id, 'snapshot', workout); }
 export async function getOutbox(ownerId?: string) {
   const db = await database();
-  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry','user_goal') OR json_extract(payload,'$.owner_id')=?" : '';
+  // A meal added for a friend belongs to the friend but is sent by the account that added it.
+  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry','user_goal','friend_food_log_entry') OR json_extract(payload, CASE entity WHEN 'friend_food_log_entry' THEN '$.added_by' ELSE '$.owner_id' END)=?" : '';
   return db.getAllAsync<OutboxRow>(`SELECT * FROM outbox ${ownerFilter} ORDER BY created_at, rowid LIMIT 50`, ...(ownerId ? [ownerId] : []));
 }
 export async function completeOutbox(id: string) { const db = await database(); await db.runAsync('DELETE FROM outbox WHERE id=?', id); }
@@ -1516,6 +1519,49 @@ export async function logFoodEntry(input: { food: Food; quantity: number; meal: 
     await queueFood(db, 'food_log_entry', id);
   }));
   return entry;
+}
+
+export async function listFriends(): Promise<Friend[]> { return listFriendsIn(await database(), foodSessionOwner); }
+export async function listFriendFoodLog(friendId: string, day: string): Promise<FoodLogEntry[]> { return listFriendEntries(await database(), foodSessionOwner, friendId, day); }
+
+/** Logs food for the user, a friend, or both. A split saves both parts or neither. */
+export async function logSharedFood(input: { food: Food; quantity: number; meal: Meal; confidence: Confidence; day: string }, target: LogTarget, sharePercent = 50): Promise<void> {
+  if (target.kind === 'me') { await logFoodEntry(input); return; }
+  const parts = target.kind === 'split' ? splitQuantity(input.quantity, sharePercent) : { mine: 0, theirs: input.quantity };
+  if (!parts) throw new Error('Enter an amount that leaves some for each of you.');
+  const db = await database(); const at = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    if (target.kind === 'split') {
+      const id = makeId();
+      await logFoodIn(db, { ...input, quantity: parts.mine, id, at, ownerId: foodSessionOwner });
+      await queueFood(db, 'food_log_entry', id);
+    }
+    const row = await logForFriend(db, { ...input, quantity: parts.theirs, id: makeId(), at, accountId: foodSessionOwner, friendId: target.friendId });
+    await enqueueWithDatabase(db, 'friend_food_log_entry', row.id, 'snapshot', row);
+  }));
+}
+
+export async function deleteFriendFoodEntry(id: string): Promise<void> {
+  const db = await database(); const at = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const row = await deleteFriendEntryIn(db, foodSessionOwner, id, at);
+    if (row) await enqueueWithDatabase(db, 'friend_food_log_entry', id, 'snapshot', row);
+  }));
+}
+
+export async function mergeFriends(friends: Friend[], accountId: string): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await replaceFriends(db, friends, accountId); }));
+}
+
+export async function removeLocalFriend(friendId: string, accountId: string): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await forgetFriend(db, accountId, friendId); }));
+}
+
+export async function mergeFriendFoodEntries(rows: FoodSyncRow[], friendId: string, oldestDay: string): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await mergeFriendEntriesIn(db, rows, friendId, oldestDay); }));
 }
 
 export async function rateFoodEntry(id: string, confidence: Confidence): Promise<void> {

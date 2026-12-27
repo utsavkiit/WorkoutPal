@@ -8,11 +8,12 @@ import { ConfidenceIcon } from '../../src/components/ConfidenceIcon';
 import { Micronutrients } from '../../src/components/Micronutrients';
 import { Card, PrimaryButton, Screen } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
-import { archiveFood, createCustomFood, ensureFoodCatalog, getNutritionGoals, keepBrandedFood, listRecentFoods, logFoodEntry, searchFoodCatalog } from '../../src/data/database';
+import { archiveFood, createCustomFood, ensureFoodCatalog, getNutritionGoals, keepBrandedFood, listFriendFoodLog, listFriends, listRecentFoods, logSharedFood, searchFoodCatalog } from '../../src/data/database';
 import { BrandedFood, normalizeBrandQuery } from '../../src/nutrition/brandedFoods';
 import { searchBrandedFoods } from '../../src/services/foodBrands';
 import { CONFIDENCES, CONFIDENCE_HINTS, CONFIDENCE_LABELS, Confidence, Food, MEALS, MEAL_LABELS, Meal, QuantityUnit, formatKcal, formatMacro, isDayKey, localDayKey, parseNumberField, parseOptionalField, quantityToServings, scaleMacros, usdaFoodId } from '../../src/nutrition/food';
 import { MICRONUTRIENTS, MICRO_GROUP_LABELS, MicroGroup, MicroKey, Micros, scaleMicros, totalMicros } from '../../src/nutrition/micros';
+import { Friend, LogTarget, parseShare, splitQuantity } from '../../src/nutrition/sharing';
 import { useTheme } from '../../src/theme';
 
 type Mode = 'search' | 'log' | 'create';
@@ -25,7 +26,7 @@ const asMeal = (value: unknown): Meal => (MEALS.includes(value as Meal) ? (value
 
 export default function AddFood() {
   const t = useTheme(); const router = useRouter(); const { refresh, syncNow } = useApp();
-  const params = useLocalSearchParams<{ day?: string; meal?: string }>();
+  const params = useLocalSearchParams<{ day?: string; meal?: string; friend?: string }>();
   const day = typeof params.day === 'string' && isDayKey(params.day) ? params.day : localDayKey();
   const [meal, setMeal] = useState<Meal>(asMeal(params.meal));
   const [mode, setMode] = useState<Mode>('search');
@@ -38,6 +39,10 @@ export default function AddFood() {
 
   const [goals, setGoals] = useState<Micros>();
   useEffect(() => { getNutritionGoals(day).then(next => setGoals(next?.micros)).catch(console.warn); }, [day]);
+
+  const [friends, setFriends] = useState<Friend[]>([]);
+  const [target, setTarget] = useState<LogTarget>(typeof params.friend === 'string' && params.friend ? { kind: 'friend', friendId: params.friend } : { kind: 'me' });
+  useEffect(() => { listFriends().then(setFriends).catch(console.warn); }, []);
 
   const loadCatalog = useCallback(() => { setCatalog('loading'); ensureFoodCatalog().then(() => setCatalog('ready')).catch(error => { console.warn('[food] catalog failed:', error); setCatalog('error'); }); }, []);
   useEffect(loadCatalog, [loadCatalog]);
@@ -104,22 +109,42 @@ export default function AddFood() {
               {scope === 'branded' && <Text style={[styles.sub, { color: t.secondary, textAlign: 'center' }]}>Brand data: USDA FoodData Central. Check the label if it matters.</Text>}
             </View>} />}
       </>}
-      {mode === 'log' && food && <LogPanel food={food} goals={goals} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); void syncNow().catch(console.warn); setMode('search'); }}
-        onLog={async (quantity, confidence) => { setSaving(true); try { await logFoodEntry({ food, quantity, meal, confidence, day }); done(); } catch (error) { Alert.alert('Could not log food', error instanceof Error ? error.message : String(error)); setSaving(false); } }} />}
+      {mode === 'log' && food && <LogPanel food={food} goals={goals} day={day} friends={friends} target={target} setTarget={setTarget} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); void syncNow().catch(console.warn); setMode('search'); }}
+        onLog={async (quantity, confidence, share) => { setSaving(true); try { await logSharedFood({ food, quantity, meal, confidence, day }, target, share); done(); } catch (error) { Alert.alert('Could not log food', error instanceof Error ? error.message : String(error)); setSaving(false); } }} />}
       {mode === 'create' && <CreateForm initialName={query} onCreated={created => { refresh(); void syncNow().catch(console.warn); pick(created); }} />}
     </KeyboardAvoidingView>
   </Screen>;
 }
 
-function LogPanel({ food, goals, meal, setMeal, saving, onLog, onRemoveFood }: { food: Food; goals?: Micros; meal: Meal; setMeal: (meal: Meal) => void; saving: boolean; onLog: (quantity: number, confidence: Confidence) => void; onRemoveFood: () => void }) {
+function LogPanel({ food, goals, day, friends, target, setTarget, meal, setMeal, saving, onLog, onRemoveFood }: { food: Food; goals?: Micros; day: string; friends: Friend[]; target: LogTarget; setTarget: (target: LogTarget) => void; meal: Meal; setMeal: (meal: Meal) => void; saving: boolean; onLog: (quantity: number, confidence: Confidence, share: number) => void; onRemoveFood: () => void }) {
   const t = useTheme();
   const canGrams = !!food.servingGrams;
   const [unit, setUnit] = useState<QuantityUnit>('servings');
   const [raw, setRaw] = useState('1');
   const [confidence, setConfidence] = useState<Confidence>('high');
   const servings = quantityToServings(raw, unit, food.servingGrams);
-  const preview = useMemo(() => (servings === null ? null : scaleMacros(food, servings)), [food, servings]);
-  const micros = useMemo(() => totalMicros(servings === null ? [] : [{ micros: scaleMicros(food.micros, servings) }]), [food, servings]);
+  const [rawShare, setRawShare] = useState('50');
+  const friend = target.kind === 'me' ? null : friends.find(item => item.id === target.friendId) ?? null;
+  const share = parseShare(rawShare);
+  const parts = target.kind === 'split' && servings !== null && share !== null ? splitQuantity(servings, share) : null;
+  /** The card shows one person's nutrition: the user's part of a split, otherwise the whole amount. */
+  const shown = target.kind === 'split' ? parts?.mine ?? null : servings;
+  const preview = useMemo(() => (shown === null ? null : scaleMacros(food, shown)), [food, shown]);
+  const micros = useMemo(() => totalMicros(shown === null ? [] : [{ micros: scaleMicros(food.micros, shown) }]), [food, shown]);
+  // What the friend already has for this meal, so it is not logged twice.
+  const [already, setAlready] = useState<string[]>([]);
+  const friendId = friend?.id;
+  useEffect(() => {
+    if (!friendId) { setAlready([]); return; }
+    let cancelled = false;
+    listFriendFoodLog(friendId, day).then(items => { if (!cancelled) setAlready(items.filter(item => item.meal === meal).map(item => item.foodName)); }).catch(console.warn);
+    return () => { cancelled = true; };
+  }, [friendId, day, meal]);
+  const targets: { key: string; label: string; value: LogTarget }[] = [{ key: 'me', label: 'Me', value: { kind: 'me' } }, ...friends.flatMap(item => [
+    { key: `friend-${item.id}`, label: item.name, value: { kind: 'friend' as const, friendId: item.id } },
+    { key: `split-${item.id}`, label: `Split with ${item.name}`, value: { kind: 'split' as const, friendId: item.id } },
+  ])];
+  const ready = servings !== null && (target.kind === 'me' || (friend !== null && (target.kind === 'friend' || parts !== null)));
   const switchUnit = (next: QuantityUnit) => {
     if (next === unit) return;
     const current = quantityToServings(raw, unit, food.servingGrams);
@@ -131,24 +156,36 @@ function LogPanel({ food, goals, meal, setMeal, saving, onLog, onRemoveFood }: {
     <Text testID="log-food-name" style={[styles.foodTitle, { color: t.text }]}>{food.name}</Text>
     {food.brand && <Text testID="log-food-brand" style={[styles.sub, { color: t.secondary }]}>{food.brand}</Text>}
     <Text style={[styles.sub, { color: t.secondary }]}>1 serving = {food.servingLabel} · {formatKcal(food.calories)} kcal</Text>
+    {friends.length > 0 && <>
+      <Text style={[styles.label, { color: t.secondary }]}>WHO’S THIS FOR?</Text>
+      <View style={styles.chips}>{targets.map(({ key, label, value }) => { const selected = value.kind === target.kind && (value.kind === 'me' || (target.kind !== 'me' && value.friendId === target.friendId)); return <Pressable key={key} testID={`food-for-${key}`} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setTarget(value)} style={[styles.chip, { backgroundColor: selected ? t.accent : t.elevated }]}><Text numberOfLines={1} style={{ color: selected ? t.onAccent : t.text, fontWeight: '700' }}>{label}</Text></Pressable>; })}</View>
+      {friend && already.length > 0 && <Text testID="friend-already-logged" style={[styles.sub, { color: t.secondary }]}>{friend.name} already has for {MEAL_LABELS[meal].toLowerCase()}: {already.join(', ')}</Text>}
+    </>}
     {canGrams && <View style={styles.chips}>{(['servings', 'grams'] as const).map(value => <Pressable key={value} testID={`food-unit-${value}`} accessibilityRole="button" accessibilityState={{ selected: unit === value }} onPress={() => switchUnit(value)} style={[styles.chip, { backgroundColor: unit === value ? t.accent : t.elevated }]}><Text style={{ color: unit === value ? t.onAccent : t.text, fontWeight: '700' }}>{value === 'servings' ? 'Servings' : 'Grams'}</Text></Pressable>)}</View>}
-    <Text style={[styles.label, { color: t.secondary }]}>{unit === 'grams' ? 'AMOUNT (G)' : 'NUMBER OF SERVINGS'}</Text>
+    <Text style={[styles.label, { color: t.secondary }]}>{target.kind === 'split' ? 'TOTAL ' : ''}{unit === 'grams' ? 'AMOUNT (G)' : 'NUMBER OF SERVINGS'}</Text>
     <TextInput testID="food-quantity" accessibilityLabel="Amount" value={raw} onChangeText={setRaw} keyboardType="decimal-pad" selectTextOnFocus style={[styles.input, { color: t.text, backgroundColor: t.input }]} />
     {servings === null && <Text style={{ color: t.danger }}>Enter an amount greater than zero.</Text>}
+    {target.kind === 'split' && friend && <>
+      <Text style={[styles.label, { color: t.secondary }]}>YOUR SHARE (%)</Text>
+      <TextInput testID="food-share" accessibilityLabel="Your share in percent" value={rawShare} onChangeText={setRawShare} keyboardType="number-pad" selectTextOnFocus style={[styles.input, { color: t.text, backgroundColor: t.input }]} />
+      {share === null ? <Text style={{ color: t.danger }}>Enter a share from 1 to 99.</Text>
+        : parts && <Text testID="food-split-summary" style={[styles.sub, { color: t.secondary }]}>You {formatKcal(scaleMacros(food, parts.mine).calories)} kcal · {friend.name} {formatKcal(scaleMacros(food, parts.theirs).calories)} kcal</Text>}
+    </>}
     <Text style={[styles.label, { color: t.secondary }]}>MEAL</Text>
     <View style={styles.chips}>{MEALS.map(value => <Pressable key={value} testID={`food-meal-${value}`} accessibilityRole="button" accessibilityState={{ selected: meal === value }} onPress={() => setMeal(value)} style={[styles.chip, { backgroundColor: meal === value ? t.accent : t.elevated }]}><Text style={{ color: meal === value ? t.onAccent : t.text, fontWeight: '700' }}>{MEAL_LABELS[value]}</Text></Pressable>)}</View>
     <Text style={[styles.label, { color: t.secondary }]}>CALORIE CONFIDENCE</Text>
     <View style={styles.chips}>{CONFIDENCES.map(value => { const selected = confidence === value; return <Pressable key={value} testID={`food-confidence-${value}`} accessibilityRole="button" accessibilityLabel={`${CONFIDENCE_LABELS[value]} confidence`} accessibilityHint={CONFIDENCE_HINTS[value]} accessibilityState={{ selected }} onPress={() => setConfidence(value)} style={[styles.chip, styles.confidence, { backgroundColor: selected ? t.accent : t.elevated }]}><ConfidenceIcon level={value} color={selected ? t.onAccent : t.text} /><Text style={{ color: selected ? t.onAccent : t.text, fontWeight: '700' }}>{CONFIDENCE_LABELS[value]}</Text></Pressable>; })}</View>
     <Text testID="food-confidence-hint" style={[styles.sub, { color: t.secondary }]}>{CONFIDENCE_HINTS[confidence]}</Text>
     <Card>
+      {friend && <Text style={[styles.sub, { color: t.secondary, marginBottom: 4 }]}>{target.kind === 'split' ? 'Your part' : `For ${friend.name}`}</Text>}
       <Text testID="log-food-calories" style={[styles.kcal, { color: t.text, fontSize: 28 }]}>{preview ? formatKcal(preview.calories) : '–'}<Text style={[styles.sub, { color: t.secondary }]}> kcal</Text></Text>
       <Text style={[styles.sub, { color: t.secondary, marginTop: 4 }]}>{preview ? `Protein ${formatMacro(preview.proteinG)} g · Carbs ${formatMacro(preview.carbsG)} g · Fat ${formatMacro(preview.fatG)} g` : 'Nutrition appears once the amount is valid.'}</Text>
     </Card>
-    {servings !== null && <Micronutrients idPrefix="log-food-micros" totals={micros} goals={goals} />}
+    {shown !== null && <Micronutrients idPrefix="log-food-micros" totals={micros} goals={target.kind === 'friend' ? undefined : goals} />}
     {food.source === 'custom' && <PrimaryButton testID="delete-custom-food" kind="danger" title="Delete this food" onPress={confirmRemove} />}
   </ScrollView>
   <View style={styles.footer}>
-    <PrimaryButton testID="log-food" title={saving ? 'Logging…' : 'Log food'} disabled={servings === null || saving} onPress={() => servings !== null && onLog(servings, confidence)} />
+    <PrimaryButton testID="log-food" title={saving ? 'Logging…' : friend ? (target.kind === 'split' ? 'Log for both' : `Log for ${friend.name}`) : 'Log food'} disabled={!ready || saving} onPress={() => ready && servings !== null && onLog(servings, confidence, share ?? 50)} />
   </View></>;
 }
 
