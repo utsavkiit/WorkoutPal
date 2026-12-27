@@ -43,7 +43,7 @@ test('macro goals add up to calories only when all three are set', () => {
 });
 
 test('goals are append-only in Supabase', () => {
-  const sql = readFileSync(new URL('../../supabase/migrations/20261227050000_user_goals.sql', import.meta.url), 'utf8');
+  const sql = readFileSync(new URL('../../supabase/migrations/20261227133317_user_goals.sql', import.meta.url), 'utf8');
   assert.match(sql, /grant select, insert on public\.user_goals to authenticated/);
   assert.doesNotMatch(sql, /for (update|delete|all) to/);
   assert.match(sql, /security_invoker = true/);
