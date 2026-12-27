@@ -1,3 +1,5 @@
+import { createSyncQueue } from '../data/syncQueue';
+import { setFoodSessionOwner } from '../data/database';
 import React, {
   createContext,
   PropsWithChildren,
@@ -63,15 +65,14 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("offline");
   const [timerEnd, setTimerEnd] = useState<number | null>(null);
-  const syncPromise = useRef<Promise<void> | null>(null);
+  const syncQueue = useRef(createSyncQueue());
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const load = useCallback(async () => {
     setActiveWorkout(await getActiveWorkout());
     setPreferences(await getPreferences());
   }, []);
   const syncNow = useCallback(async () => {
-    if (syncPromise.current) return syncPromise.current;
-    const run = (async () => {
+    return syncQueue.current(async () => {
       if (!ready || !session) {
         setSyncStatus("offline");
         return;
@@ -91,13 +92,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
       }
       setRevision((value) => value + 1);
-    })();
-    syncPromise.current = run;
-    try {
-      await run;
-    } finally {
-      if (syncPromise.current === run) syncPromise.current = null;
-    }
+    });
   }, [ready, session, load]);
   useEffect(() => {
     initializeDatabase().then(async () => {
@@ -106,6 +101,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         "[auth] restored session:",
         restoredSession ? "authenticated" : "none",
       );
+      setFoodSessionOwner(restoredSession?.user.id ?? null);
       setSession(restoredSession);
       await load();
       setReady(true);
@@ -131,11 +127,12 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (ready) runCoachCycle();
   }, [ready, runCoachCycle]);
   useEffect(() => {
-    const auth = supabase?.auth.onAuthStateChange((_event, next) =>
+    const auth = supabase?.auth.onAuthStateChange((_event, next) => {
+      setFoodSessionOwner(next?.user.id ?? null);
       setSession((current) =>
         current?.access_token === next?.access_token ? current : next,
-      ),
-    ).data.subscription;
+      );
+    }).data.subscription;
     const url = Linking.addEventListener("url", ({ url }) =>
       handleAuthUrl(url).catch(console.warn),
     );

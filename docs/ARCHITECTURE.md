@@ -214,7 +214,7 @@ name under each plate from the full day name, so nothing extra is stored.
 | Component | Responsibility | Primary source files |
 | --- | --- | --- |
 | Food domain | Serving maths, day keys, search keys, branded-record parsing and validation | `src/nutrition/food.ts`, `src/nutrition/brandedFoods.ts` |
-| Food persistence | On-device foods and log entries; never queued in the outbox or synced | `src/data/foodStore.ts`, `src/data/database.ts` |
+| Food persistence | SQLite-first saves with atomic outbox snapshots; custom foods and meal logs sync to owner-protected Supabase tables | `src/data/foodStore.ts`, `src/data/foodSync.ts`, `src/data/database.ts` |
 | Food UI | Day log and add/search flow | `app/(tabs)/food.tsx`, `app/food/add.tsx` |
 | Brand lookup | Signed-in proxy to USDA FoodData Central Branded data; holds `FDC_API_KEY` server-side and stores nothing | `src/services/foodBrands.ts`, `supabase/functions/food-brands/` |
 | Coach UI | Chat composer, history, retry, feedback, New chat, memories, candidates, summaries, and open threads | `src/components/CoachChat.tsx`, `app/coach/memories.tsx` |
@@ -236,10 +236,11 @@ name under each plate from the full day name, so nothing extra is stored.
 
 ## Food logging
 
-The **Food** tab replaces the Coach tab; Coach reviews open from Progress. Foods,
-picked brands, and log entries live only in SQLite: there is no Supabase table,
-outbox entity, or pull for them, so they do not reach other devices or survive
-deleting the app. The generic USDA catalog is bundled. Brand search is the only
+The **Food** tab replaces the Coach tab; Coach reviews open from Progress. Foods
+and log entries are saved to SQLite first; custom foods and log entries then sync
+to Supabase (see Food cloud backup), while USDA and picked brand foods stay on
+the phone. Each log entry carries a nullable `confidence` (`high`, `medium`,
+`low`) in both databases; null means it was never rated. The generic USDA catalog is bundled. Brand search is the only
 network step: the app sends the search text to `food-brands`, which checks for a
 signed-in user, calls USDA with the server-only `FDC_API_KEY`, and returns
 normalized foods. A food is written to SQLite when the user picks it. Failures
@@ -753,3 +754,9 @@ tables, failure modes, source-file map, and test commands rather than appending 
 chronological change log.
 
 Weekly-plan generations record an explicit low reasoning effort and a 16,384-token output ceiling so supported providers reserve capacity for the final proposal. Replays retain the original run parameters, including older runs without this setting.
+
+### Food cloud backup
+
+The first authenticated sync queues existing custom foods and all meal-log snapshots, including archived foods and deleted entries. A per-owner SQLite marker makes this upgrade repeat-safe. New saves, deletes and Undo commit with their outbox snapshot, then request sync without delaying the UI. Shared USDA and branded reference rows remain local; meal logs contain their food name, serving and nutrient snapshot and need no catalog foreign key.
+
+Supabase `foods` and `food_log_entries` use owner RLS and soft deletion. Timestamp guards reject stale replay, while newer Undo updates restore entries. Pulls paginate the full food history, normalize timestamps, and preserve pending local writes. Outbox selection excludes other accounts’ food records. Validate ownership and replay with `supabase/tests/food_sync.sql` (rollback-only).

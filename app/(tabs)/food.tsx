@@ -1,18 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { display } from '../../src/typography';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ConfidenceIcon } from '../../src/components/ConfidenceIcon';
 import { MacroRow } from '../../src/components/MacroRow';
 import { Text } from '../../src/components/Text';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, PrimaryButton, Screen, ScreenTitle } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
-import { deleteFoodEntry, listFoodLog, undoDeleteFoodEntry } from '../../src/data/database';
-import { FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, defaultMeal, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
+import { deleteFoodEntry, listFoodLog, rateFoodEntry, undoDeleteFoodEntry } from '../../src/data/database';
+import { CONFIDENCES, CONFIDENCE_LABELS, Confidence, FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, defaultMeal, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
 import { useTheme } from '../../src/theme';
 
 export default function FoodScreen() {
-  const t = useTheme(); const router = useRouter(); const { revision, refresh } = useApp();
+  const t = useTheme(); const router = useRouter(); const { revision, refresh, syncNow } = useApp();
   const [day, setDay] = useState(localDayKey());
   const [entries, setEntries] = useState<FoodLogEntry[]>([]);
   const [undo, setUndo] = useState<FoodLogEntry | null>(null);
@@ -27,11 +28,13 @@ export default function FoodScreen() {
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
 
   const remove = async (entry: FoodLogEntry) => {
-    await deleteFoodEntry(entry.id); refresh(); setUndo(entry);
+    await deleteFoodEntry(entry.id); refresh(); void syncNow().catch(console.warn); setUndo(entry);
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndo(null), 6000);
   };
-  const restore = async () => { if (!undo) return; const id = undo.id; setUndo(null); await undoDeleteFoodEntry(id); refresh(); };
+  const restore = async () => { if (!undo) return; const id = undo.id; setUndo(null); await undoDeleteFoodEntry(id); refresh(); void syncNow().catch(console.warn); };
+  const rate = async (entry: FoodLogEntry, level: Confidence) => { await rateFoodEntry(entry.id, level); refresh(); void syncNow().catch(console.warn); };
+  const chooseConfidence = (entry: FoodLogEntry) => Alert.alert('How sure are you of the calories?', entry.foodName, [...CONFIDENCES.map(level => ({ text: CONFIDENCE_LABELS[level], onPress: () => { void rate(entry, level).catch(console.warn); } })), { text: 'Cancel', style: 'cancel' as const }]);
   const add = (meal: Meal) => router.push({ pathname: '/food/add', params: { day, meal } });
 
   const total = totalMacros(entries);
@@ -60,6 +63,9 @@ export default function FoodScreen() {
               <Text style={[styles.entryName, { color: t.text }]} numberOfLines={2}>{entry.foodName}</Text>
               <Text style={[styles.entrySub, { color: t.secondary }]} numberOfLines={2}>{formatQuantity(entry.quantity)} × {entry.servingLabel}</Text>
               <Text style={[styles.entrySub, { color: t.secondary }]}>P {formatMacro(entry.proteinG)} · C {formatMacro(entry.carbsG)} · F {formatMacro(entry.fatG)}</Text>
+              <Pressable testID={`entry-confidence-${entry.confidence ?? 'unrated'}`} accessibilityRole="button" accessibilityLabel={entry.confidence ? `${CONFIDENCE_LABELS[entry.confidence]} confidence in ${entry.foodName}` : `Rate confidence in ${entry.foodName}`} accessibilityHint="Changes the confidence level" onPress={() => chooseConfidence(entry)} hitSlop={{ top: 6, bottom: 12, left: 12, right: 12 }} style={styles.confidence}>
+                <ConfidenceIcon level={entry.confidence} color={t.text} /><Text style={[styles.confidenceText, { color: entry.confidence ? t.text : t.secondary }]}>{entry.confidence ? `${CONFIDENCE_LABELS[entry.confidence]} confidence` : 'Rate confidence'}</Text>
+              </Pressable>
             </View>
             <Text style={[styles.entryKcal, { color: t.text }]}>{formatKcal(entry.calories)}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${entry.foodName}`} onPress={() => remove(entry)} hitSlop={6} style={styles.trash}><Ionicons name="trash-outline" size={22} color={t.danger} /></Pressable>
@@ -90,6 +96,8 @@ const styles = StyleSheet.create({
   entry: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
   entryName: { fontSize: 16, fontWeight: '700' },
   entrySub: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  confidence: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, minHeight: 26, marginTop: 4 },
+  confidenceText: { fontSize: 13, fontWeight: '700' },
   entryKcal: { fontSize: 18, fontWeight: '800' },
   trash: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   toast: { position: 'absolute', left: 16, right: 16, bottom: 16, borderWidth: 1, borderRadius: 14, paddingLeft: 16, flexDirection: 'row', alignItems: 'center' },

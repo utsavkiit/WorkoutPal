@@ -7,6 +7,8 @@ The **Food** tab replaced the Coach tab. Coach reviews and recommendations open 
 - Day view (`app/(tabs)/food.tsx`): previous/next day, calorie and macro totals, four meals, delete with Undo.
 - Add flow (`app/food/add.tsx`, modal): search, recents, **All foods / US brands / My foods**, log by servings or grams, create a custom food.
 - Custom foods can be deleted (soft-archived). Entries already logged keep their own snapshot of name, serving and nutrients, so editing or removing a food never rewrites history.
+- Every log has a calorie confidence: **High** (labelled or weighed), **Medium** (restaurant) or **Low** (a friend's place). It belongs to the log, not the food, because the same dish can be weighed at home or guessed at when eating out. High is preselected. Each logged food shows signal bars with the level; tap them to change it.
+- Entries logged before confidence existed have `confidence = null` and show "Rate confidence". Analysis must treat null as unknown, not as high.
 - Calories are shown as whole numbers; macros keep one decimal.
 
 ## USDA catalog
@@ -33,8 +35,8 @@ Until it is deployed, brand search shows an error with a retry; everything else 
 
 ## Data
 
-- SQLite only: `foods`, `food_log_entries`, `food_catalog_state` (`src/data/foodStore.ts`), all additive `CREATE TABLE IF NOT EXISTS`. Nothing is queued in the outbox, and there is no Supabase migration.
-- The log is therefore on one phone only: it does not sync, and deleting the app deletes it.
+- SQLite first: `foods`, `food_log_entries`, `food_catalog_state` (`src/data/foodStore.ts`). Columns added after the first release go through `upgradeFoodSchema`, which runs at launch and keeps existing rows.
+- Custom foods and log entries sync to Supabase through the outbox (`src/data/foodSync.ts`); USDA and picked brand foods stay on the phone.
 - USDA and branded ids are deterministic (`usdaFoodId(fdcId)`). Entries are soft-deleted (`deleted_at`) for Undo.
 
 ## Tests

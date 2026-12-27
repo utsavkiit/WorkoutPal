@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import {
   archiveCustomFood, attachFoodOwner, countFoods, foodSchema, getFood, insertCustomFood, listEntries, listRecentFoods, logFood,
-  restoreEntry, saveBrandedFood, searchFoods, seedUsdaFoods, softDeleteEntry,
+  restoreEntry, saveBrandedFood, searchFoods, seedUsdaFoods, setEntryConfidence, softDeleteEntry, upgradeFoodSchema,
 } from './foodStore';
 import { BrandedFood } from '../nutrition/brandedFoods';
 import { UsdaFoodRow, totalMacros, usdaFoodId } from '../nutrition/food';
@@ -56,7 +56,7 @@ test('a newer catalog version refreshes USDA rows but never touches custom foods
     const rows: UsdaFoodRow[] = [[1, 'Test food', 'Cat', '1 cup (100 g)', 100, 100, 1, 2, 3]];
     await seedUsdaFoods(db, rows, 'v1');
     const mine = await insertCustomFood(db, custom('My shake'), null, 'c1', T0);
-    const entry = await logFood(db, { food: (await getFood(db, usdaFoodId(1)))!, quantity: 2, meal: 'lunch', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
+    const entry = await logFood(db, { food: (await getFood(db, usdaFoodId(1)))!, quantity: 2, meal: 'lunch', confidence: 'high', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
     await seedUsdaFoods(db, [[1, 'Test food', 'Cat', '1 cup (100 g)', 100, 120, 1, 2, 3], [2, 'Another', 'Cat', '100 g', 100, 50, 0, 0, 0]], 'v2');
     assert.equal((await getFood(db, usdaFoodId(1)))?.calories, 120);
     assert.equal(await countFoods(db), 3);
@@ -129,9 +129,9 @@ test('logging snapshots scaled macros and totals survive later food changes', as
   const { raw, db } = setup();
   try {
     const food = await insertCustomFood(db, custom('Oat bowl', { servingLabel: '1 bowl (250 g)', servingGrams: 250, calories: 301, proteinG: 11, carbsG: 52.2, fatG: 6.1 }), null, 'f1', T0);
-    const a = await logFood(db, { food, quantity: 1.5, meal: 'breakfast', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
-    await logFood(db, { food, quantity: 1, meal: 'snack', day: '2026-12-24', id: 'e2', at: T1, ownerId: null });
-    await logFood(db, { food, quantity: 1, meal: 'dinner', day: '2026-12-25', id: 'e3', at: T1, ownerId: null });
+    const a = await logFood(db, { food, quantity: 1.5, meal: 'breakfast', confidence: 'high', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
+    await logFood(db, { food, quantity: 1, meal: 'snack', confidence: 'high', day: '2026-12-24', id: 'e2', at: T1, ownerId: null });
+    await logFood(db, { food, quantity: 1, meal: 'dinner', confidence: 'high', day: '2026-12-25', id: 'e3', at: T1, ownerId: null });
     assert.deepEqual([a.calories, a.proteinG, a.carbsG, a.fatG], [451.5, 16.5, 78.3, 9.1]);
     assert.equal(a.foodName, 'Oat bowl');
     assert.equal(a.servingLabel, '1 bowl (250 g)');
@@ -148,10 +148,11 @@ test('logFood rejects invalid amounts, meals and days without writing', async ()
   const { raw, db } = setup();
   try {
     const food = await insertCustomFood(db, custom('Rice'), null, 'f1', T0);
-    const base = { food, quantity: 1, meal: 'lunch' as const, day: '2026-12-24', id: 'e', at: T0, ownerId: null };
+    const base = { food, quantity: 1, meal: 'lunch' as const, confidence: 'high' as const, day: '2026-12-24', id: 'e', at: T0, ownerId: null };
     await assert.rejects(() => logFood(db, { ...base, quantity: 0 }), /greater than zero/);
     await assert.rejects(() => logFood(db, { ...base, quantity: NaN }), /greater than zero/);
     await assert.rejects(() => logFood(db, { ...base, meal: 'brunch' as any }), /Choose a meal/);
+    await assert.rejects(() => logFood(db, { ...base, confidence: 'certain' as any }), /Choose a confidence level/);
     await assert.rejects(() => logFood(db, { ...base, day: '2026-02-31' }), /Invalid date/);
     assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM food_log_entries').get()!.n, 0);
   } finally { raw.close(); }
@@ -161,7 +162,7 @@ test('deleting an entry is a soft delete that can be undone', async () => {
   const { raw, db } = setup();
   try {
     const food = await insertCustomFood(db, custom('Rice'), null, 'f1', T0);
-    await logFood(db, { food, quantity: 1, meal: 'lunch', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
+    await logFood(db, { food, quantity: 1, meal: 'lunch', confidence: 'high', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
     const deleted = await softDeleteEntry(db, 'e1', T1);
     assert.equal(deleted?.deletedAt, T1);
     assert.equal(deleted?.updatedAt, T1);
@@ -180,7 +181,7 @@ test('recent foods are distinct, newest first, and skip deleted entries and arch
     const a = await insertCustomFood(db, custom('A food'), null, 'a', T0);
     const b = await insertCustomFood(db, custom('B food'), null, 'b', T0);
     const c = await insertCustomFood(db, custom('C food'), null, 'c', T0);
-    const log = (food: typeof a, id: string, at: string) => logFood(db, { food, quantity: 1, meal: 'snack', day: '2026-12-24', id, at, ownerId: null });
+    const log = (food: typeof a, id: string, at: string) => logFood(db, { food, quantity: 1, meal: 'snack', confidence: 'high', day: '2026-12-24', id, at, ownerId: null });
     await log(a, 'e1', '2026-12-24T08:00:00.000Z');
     await log(b, 'e2', '2026-12-24T09:00:00.000Z');
     await log(a, 'e3', '2026-12-24T10:00:00.000Z');
@@ -197,8 +198,8 @@ test('attachFoodOwner claims only unowned custom foods and entries', async () =>
   try {
     await seedUsdaFoods(db, catalog.slice(0, 3));
     const food = await insertCustomFood(db, custom('Mine'), null, 'f1', T0);
-    await logFood(db, { food, quantity: 1, meal: 'lunch', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
-    await logFood(db, { food, quantity: 1, meal: 'lunch', day: '2026-12-24', id: 'e2', at: T0, ownerId: 'other' });
+    await logFood(db, { food, quantity: 1, meal: 'lunch', confidence: 'high', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
+    await logFood(db, { food, quantity: 1, meal: 'lunch', confidence: 'high', day: '2026-12-24', id: 'e2', at: T0, ownerId: 'other' });
     await attachFoodOwner(db, 'u1');
     assert.equal((await getFood(db, 'f1'))?.ownerId, 'u1');
     assert.equal((await getFood(db, usdaFoodId(catalog[0][0])))?.ownerId, null, 'USDA rows stay unowned');
@@ -216,7 +217,7 @@ test('a picked branded food is kept once, refreshed on re-pick, and searchable o
     assert.deepEqual([saved.source, saved.brand, saved.fdcId, saved.archived], ['branded', 'Chobani', 2757738, false]);
     assert.equal((await searchFoods(db, { query: 'chobani vanilla' }))[0].id, saved.id, 'the brand is searchable though it is not in the name');
     assert.equal((await searchFoods(db, { query: 'yogurt' }))[0].id, saved.id, 'picked brands rank above the generic catalog');
-    await logFood(db, { food: saved, quantity: 1, meal: 'snack', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
+    await logFood(db, { food: saved, quantity: 1, meal: 'snack', confidence: 'high', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
 
     const again = await saveBrandedFood(db, branded({ calories: 120 }), T1);
     assert.deepEqual([again.id, again.calories, again.createdAt, again.updatedAt], [saved.id, 120, T0, T1]);
@@ -238,11 +239,47 @@ test('the food schema upgrades an existing database in place and can be applied 
     const db = adapter(raw);
     await seedUsdaFoods(db, catalog.slice(0, 5));
     const food = await insertCustomFood(db, custom('Keeper'), null, 'f1', T0);
-    await logFood(db, { food, quantity: 1, meal: 'lunch', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
+    await logFood(db, { food, quantity: 1, meal: 'lunch', confidence: 'high', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
     raw.exec(foodSchema);
     raw.exec(foodSchema);
     assert.equal(raw.prepare('SELECT name FROM exercises').get()!.name, 'Squat');
     assert.equal(await countFoods(db), 6);
     assert.equal((await listEntries(db, '2026-12-24')).length, 1);
+  } finally { raw.close(); }
+});
+
+test('confidence is stored per entry and can be changed without touching nutrition', async () => {
+  const { raw, db } = setup();
+  try {
+    const food = await insertCustomFood(db, custom('Pasta'), null, 'f1', T0);
+    const log = (id: string, confidence: 'high' | 'medium' | 'low') => logFood(db, { food, quantity: 1, meal: 'dinner', confidence, day: '2026-12-24', id, at: T0, ownerId: null });
+    for (const level of ['high', 'medium', 'low'] as const) assert.equal((await log(level, level)).confidence, level);
+    const changed = await setEntryConfidence(db, 'high', 'low', T0);
+    assert.equal(changed?.confidence, 'low');
+    assert.equal(changed?.calories, 200);
+    assert.ok(changed!.updatedAt > T0, 'the change must beat the cloud copy even if the clock has not moved');
+    assert.equal(await setEntryConfidence(db, 'high', 'low', T1), null, 'no-op when unchanged');
+    assert.equal(await setEntryConfidence(db, 'missing', 'low', T1), null);
+    await assert.rejects(() => setEntryConfidence(db, 'low', 'certain' as any, T1), /Choose a confidence level/);
+    await softDeleteEntry(db, 'medium', T1);
+    assert.equal(await setEntryConfidence(db, 'medium', 'low', T2), null, 'deleted entries stay as they were');
+    assert.equal((await restoreEntry(db, 'medium', T2))?.confidence, 'medium', 'Undo keeps the level');
+  } finally { raw.close(); }
+});
+
+test('an install from before confidence gains the column, keeps its entries unrated, and can rate them', async () => {
+  const raw = new DatabaseSync(':memory:');
+  try {
+    raw.exec(foodSchema.replace(/,\s*confidence TEXT CHECK \(confidence IN \('high','medium','low'\)\)/, ''));
+    assert.ok(!raw.prepare('PRAGMA table_info(food_log_entries)').all().some((c: any) => c.name === 'confidence'), 'starts from the old table');
+    raw.exec(`INSERT INTO food_log_entries (id,food_id,food_name,serving_label,quantity,calories,protein_g,carbs_g,fat_g,meal,logged_on,created_at,updated_at) VALUES ('old','f','Soup','1 bowl',1,150,5,20,4,'lunch','2026-12-24','${T0}','${T0}')`);
+    const db = adapter(raw);
+    raw.exec(foodSchema);
+    await upgradeFoodSchema(db);
+    await upgradeFoodSchema(db);
+    const [old] = await listEntries(db, '2026-12-24');
+    assert.deepEqual([old.foodName, old.calories, old.confidence, old.updatedAt], ['Soup', 150, null, T0]);
+    assert.equal((await setEntryConfidence(db, 'old', 'medium', T1))?.confidence, 'medium');
+    assert.throws(() => raw.exec("UPDATE food_log_entries SET confidence='certain'"), /CHECK/);
   } finally { raw.close(); }
 });

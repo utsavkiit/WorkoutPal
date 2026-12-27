@@ -4,12 +4,13 @@ import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Pla
 import { Text, TextInput } from '../../src/components/Text';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { ConfidenceIcon } from '../../src/components/ConfidenceIcon';
 import { Card, PrimaryButton, Screen } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
 import { archiveFood, createCustomFood, ensureFoodCatalog, keepBrandedFood, listRecentFoods, logFoodEntry, searchFoodCatalog } from '../../src/data/database';
 import { BrandedFood, normalizeBrandQuery } from '../../src/nutrition/brandedFoods';
 import { searchBrandedFoods } from '../../src/services/foodBrands';
-import { Food, MEALS, MEAL_LABELS, Meal, QuantityUnit, formatKcal, formatMacro, isDayKey, localDayKey, parseNumberField, quantityToServings, scaleMacros, usdaFoodId } from '../../src/nutrition/food';
+import { CONFIDENCES, CONFIDENCE_HINTS, CONFIDENCE_LABELS, Confidence, Food, MEALS, MEAL_LABELS, Meal, QuantityUnit, formatKcal, formatMacro, isDayKey, localDayKey, parseNumberField, quantityToServings, scaleMacros, usdaFoodId } from '../../src/nutrition/food';
 import { useTheme } from '../../src/theme';
 
 type Mode = 'search' | 'log' | 'create';
@@ -21,7 +22,7 @@ type Online = { state: 'idle' | 'loading' } | { state: 'done'; foods: BrandedFoo
 const asMeal = (value: unknown): Meal => (MEALS.includes(value as Meal) ? (value as Meal) : 'snack');
 
 export default function AddFood() {
-  const t = useTheme(); const router = useRouter(); const { refresh } = useApp();
+  const t = useTheme(); const router = useRouter(); const { refresh, syncNow } = useApp();
   const params = useLocalSearchParams<{ day?: string; meal?: string }>();
   const day = typeof params.day === 'string' && isDayKey(params.day) ? params.day : localDayKey();
   const [meal, setMeal] = useState<Meal>(asMeal(params.meal));
@@ -55,7 +56,7 @@ export default function AddFood() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [brandQuery, attempt]);
 
-  const done = () => { refresh(); router.back(); };
+  const done = () => { refresh(); void syncNow().catch(console.warn); router.back(); };
   const pick = (item: Food) => { Keyboard.dismiss(); setFood(item); setMode('log'); };
   const pickBranded = async (item: BrandedFood) => { try { pick(await keepBrandedFood(item)); } catch (error) { Alert.alert('Could not open food', error instanceof Error ? error.message : String(error)); } };
   const showRecents = !query.trim() && scope === 'all';
@@ -96,18 +97,19 @@ export default function AddFood() {
               {scope === 'branded' && <Text style={[styles.sub, { color: t.secondary, textAlign: 'center' }]}>Brand data: USDA FoodData Central. Check the label if it matters.</Text>}
             </View>} />}
       </>}
-      {mode === 'log' && food && <LogPanel food={food} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); setMode('search'); }}
-        onLog={async (quantity) => { setSaving(true); try { await logFoodEntry({ food, quantity, meal, day }); done(); } catch (error) { Alert.alert('Could not log food', error instanceof Error ? error.message : String(error)); setSaving(false); } }} />}
-      {mode === 'create' && <CreateForm initialName={query} onCreated={created => { refresh(); pick(created); }} />}
+      {mode === 'log' && food && <LogPanel food={food} meal={meal} setMeal={setMeal} saving={saving} onRemoveFood={async () => { await archiveFood(food.id); refresh(); void syncNow().catch(console.warn); setMode('search'); }}
+        onLog={async (quantity, confidence) => { setSaving(true); try { await logFoodEntry({ food, quantity, meal, confidence, day }); done(); } catch (error) { Alert.alert('Could not log food', error instanceof Error ? error.message : String(error)); setSaving(false); } }} />}
+      {mode === 'create' && <CreateForm initialName={query} onCreated={created => { refresh(); void syncNow().catch(console.warn); pick(created); }} />}
     </KeyboardAvoidingView>
   </Screen>;
 }
 
-function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: Food; meal: Meal; setMeal: (meal: Meal) => void; saving: boolean; onLog: (quantity: number) => void; onRemoveFood: () => void }) {
+function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: Food; meal: Meal; setMeal: (meal: Meal) => void; saving: boolean; onLog: (quantity: number, confidence: Confidence) => void; onRemoveFood: () => void }) {
   const t = useTheme();
   const canGrams = !!food.servingGrams;
   const [unit, setUnit] = useState<QuantityUnit>('servings');
   const [raw, setRaw] = useState('1');
+  const [confidence, setConfidence] = useState<Confidence>('high');
   const servings = quantityToServings(raw, unit, food.servingGrams);
   const preview = useMemo(() => (servings === null ? null : scaleMacros(food, servings)), [food, servings]);
   const switchUnit = (next: QuantityUnit) => {
@@ -127,6 +129,9 @@ function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: 
     {servings === null && <Text style={{ color: t.danger }}>Enter an amount greater than zero.</Text>}
     <Text style={[styles.label, { color: t.secondary }]}>MEAL</Text>
     <View style={styles.chips}>{MEALS.map(value => <Pressable key={value} testID={`food-meal-${value}`} accessibilityRole="button" accessibilityState={{ selected: meal === value }} onPress={() => setMeal(value)} style={[styles.chip, { backgroundColor: meal === value ? t.accent : t.elevated }]}><Text style={{ color: meal === value ? t.onAccent : t.text, fontWeight: '700' }}>{MEAL_LABELS[value]}</Text></Pressable>)}</View>
+    <Text style={[styles.label, { color: t.secondary }]}>CALORIE CONFIDENCE</Text>
+    <View style={styles.chips}>{CONFIDENCES.map(value => { const selected = confidence === value; return <Pressable key={value} testID={`food-confidence-${value}`} accessibilityRole="button" accessibilityLabel={`${CONFIDENCE_LABELS[value]} confidence`} accessibilityHint={CONFIDENCE_HINTS[value]} accessibilityState={{ selected }} onPress={() => setConfidence(value)} style={[styles.chip, styles.confidence, { backgroundColor: selected ? t.accent : t.elevated }]}><ConfidenceIcon level={value} color={selected ? t.onAccent : t.text} /><Text style={{ color: selected ? t.onAccent : t.text, fontWeight: '700' }}>{CONFIDENCE_LABELS[value]}</Text></Pressable>; })}</View>
+    <Text testID="food-confidence-hint" style={[styles.sub, { color: t.secondary }]}>{CONFIDENCE_HINTS[confidence]}</Text>
     <Card>
       <Text testID="log-food-calories" style={[styles.kcal, { color: t.text, fontSize: 28 }]}>{preview ? formatKcal(preview.calories) : '–'}<Text style={[styles.sub, { color: t.secondary }]}> kcal</Text></Text>
       <Text style={[styles.sub, { color: t.secondary, marginTop: 4 }]}>{preview ? `Protein ${formatMacro(preview.proteinG)} g · Carbs ${formatMacro(preview.carbsG)} g · Fat ${formatMacro(preview.fatG)} g` : 'Nutrition appears once the amount is valid.'}</Text>
@@ -134,7 +139,7 @@ function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: 
     {food.source === 'custom' && <PrimaryButton testID="delete-custom-food" kind="danger" title="Delete this food" onPress={confirmRemove} />}
   </ScrollView>
   <View style={styles.footer}>
-    <PrimaryButton testID="log-food" title={saving ? 'Logging…' : 'Log food'} disabled={servings === null || saving} onPress={() => servings !== null && onLog(servings)} />
+    <PrimaryButton testID="log-food" title={saving ? 'Logging…' : 'Log food'} disabled={servings === null || saving} onPress={() => servings !== null && onLog(servings, confidence)} />
   </View></>;
 }
 
@@ -176,6 +181,7 @@ const styles = StyleSheet.create({
   input: { minHeight: 52, borderRadius: 14, paddingHorizontal: 14, fontSize: 17 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 44, borderRadius: 12, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  confidence: { flexDirection: 'row', gap: 8 },
   list: { padding: 20, paddingBottom: 60, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   name: { fontSize: 16, fontWeight: '700' },
