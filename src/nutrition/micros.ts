@@ -105,6 +105,27 @@ export function totalMicros(entries: readonly { micros: Micros; deletedAt?: stri
 }
 
 
+export interface LoggedMicros { foodId: string; foodName: string; micros: Micros; deletedAt?: string | null }
+export interface MicroSources { /** Foods that supply the nutrient, largest first. */ foods: { foodId: string; name: string; amount: number }[]; /** Names of foods whose amount is unknown. */ unknown: string[] }
+
+/** Where a day's total for one nutrient came from. A food logged more than once is one row; foods with a reported zero are left out. */
+export function microSources(entries: readonly LoggedMicros[], key: MicroKey): MicroSources {
+  const foods = new Map<string, MicroSources['foods'][number]>(); const unknown = new Map<string, string>();
+  for (const { foodId, foodName, micros, deletedAt } of entries) {
+    if (deletedAt) continue;
+    const value = micros[key];
+    if (value === undefined) unknown.set(foodId, foodName);
+    else if (value > 0) foods.set(foodId, { foodId, name: foodName, amount: round3((foods.get(foodId)?.amount ?? 0) + value) });
+  }
+  return { foods: [...foods.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)), unknown: [...unknown.values()] };
+}
+
+/** A food's share of the total, such as "40%" or "<1%". */
+export function formatShare(amount: number, total: number): string {
+  const percent = total > 0 ? (amount / total) * 100 : 0;
+  return percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`;
+}
+
 /** Small amounts keep enough digits to be useful: 0.04 g omega-3, 2.4 mcg B12, 1840 mg sodium. */
 export function formatMicro(value: number): string {
   if (value >= 100) return String(Math.round(value));

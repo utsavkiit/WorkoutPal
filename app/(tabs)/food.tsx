@@ -56,7 +56,7 @@ export default function FoodScreen() {
         {goals?.calories != null && <View style={styles.goal}><CalorieGoal idPrefix="food" calories={total.calories} goal={goals.calories} /></View>}
         <View style={styles.macros}><MacroRow idPrefix="food-total-" total={total} goals={goals} /></View>
       </Card>
-      {entries.length > 0 && <Micronutrients idPrefix="food-micros" totals={totalMicros(entries)} goals={goals?.micros} />}
+      {entries.length > 0 && <Micronutrients idPrefix="food-micros" totals={totalMicros(entries)} entries={entries} goals={goals?.micros} />}
       <PrimaryButton testID="add-food" title="Add food" onPress={() => add(defaultMeal())} />
       {MEALS.map(meal => {
         const items = entries.filter(e => e.meal === meal); const sub = totalMacros(items);
