@@ -57,6 +57,9 @@ export interface FoodLogEntry extends Macros {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** The friend who logged this, or null when the owner did. */
+  addedBy: string | null;
+  addedByName: string | null;
 }
 
 /** Column order of the tuples in src/data/usdaFoods.json (see scripts/build-usda-foods.mjs). */

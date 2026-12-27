@@ -1,7 +1,10 @@
-import { foodSyncTable, pullFoodRows, pullOwnedRows } from './foodSync';
+import { FoodSyncRow, foodSyncTable, pullFoodRows, pullOwnedRows } from './foodSync';
+import { FriendshipRow, friendFromRow } from './friendStore';
+import { FRIEND_LOG_DAYS, Friend } from '../nutrition/sharing';
+import { localDayKey, shiftDay } from '../nutrition/food';
 import * as Network from 'expo-network';
 import { Session } from '@supabase/supabase-js';
-import { attachLocalOwner, mergeFoodRemoteData, mergeUserGoals, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
+import { attachLocalOwner, mergeFoodRemoteData, mergeFriendFoodEntries, mergeFriends, mergeUserGoals, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
 import { supabase } from './supabase';
 import { Routine, WorkoutSession } from '../types';
 import { UserGoalRow } from './goalStore';
@@ -48,6 +51,9 @@ export async function pushPending(session: Session) {
   }
   await mergeWorkoutDeletions((deletions.data ?? []).map(row => row.id));
   let failed = false;
+  // Before uploading, so meals for someone who has since disconnected are dropped instead of failing forever.
+  let friends: Friend[] = [];
+  try { friends = await pullFriends(session); } catch (error) { failed = true; console.error('[sync] friends pull failed:', errorMessage(error)); }
   for await (const item of pendingOutbox(session.user.id)) {
     try {
       const payload = JSON.parse(item.payload);
@@ -59,6 +65,10 @@ export async function pushPending(session: Session) {
       } else if (item.entity === 'food' || item.entity === 'food_log_entry') {
         // Never relabel another account's queued data as the current user.
         if (payload.owner_id !== session.user.id) continue;
+        const { error } = await client.from(foodSyncTable(item.entity)).upsert(payload, { onConflict: 'id' });
+        if (error) throw error;
+      } else if (item.entity === 'friend_food_log_entry') {
+        if (payload.added_by !== session.user.id) continue;
         const { error } = await client.from(foodSyncTable(item.entity)).upsert(payload, { onConflict: 'id' });
         if (error) throw error;
       } else if (item.entity === 'training_plan') {
@@ -270,7 +280,30 @@ export async function pushPending(session: Session) {
       await mergeUserGoals(await pullOwnedRows<UserGoalRow>(client, 'user_goals', session.user.id), session.user.id);
     } catch (error) { failed = true; console.error('[sync] goals pull failed:', errorMessage(error)); }
   }
+  if (!failed) {
+    try { await pullFriendFood(session, friends); } catch (error) { failed = true; console.error('[sync] friend food pull failed:', errorMessage(error)); }
+  }
   return failed ? 'error' as const : 'idle' as const;
+}
+
+/** Refreshes who the user is connected to. A server without the friends tables simply has no friends. */
+async function pullFriends(session: Session): Promise<Friend[]> {
+  const { data, error } = await supabase!.from('friendships').select('*');
+  if (error && error.code !== 'PGRST205' && error.code !== '42P01') throw error;
+  const friends = ((data ?? []) as FriendshipRow[]).map(row => friendFromRow(row, session.user.id));
+  await mergeFriends(friends, session.user.id);
+  return friends;
+}
+
+async function pullFriendFood(session: Session, friends: Friend[]) {
+  const oldestDay = shiftDay(localDayKey(), -FRIEND_LOG_DAYS);
+  for (const friend of friends) await mergeFriendFoodEntries(await pullOwnedRows<FoodSyncRow>(supabase!, 'food_log_entries', friend.id, oldestDay), friend.id, oldestDay);
+}
+
+/** Loads friends and their recent meals without a full sync, for the Friends screen and a friend's day. */
+export async function refreshFriends(session: Session): Promise<void> {
+  if (!supabase) return;
+  await pullFriendFood(session, await pullFriends(session));
 }
 
 // Feed cards are published by an external agent at arbitrary times, so a full

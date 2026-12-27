@@ -761,7 +761,11 @@ Weekly-plan generations record an explicit low reasoning effort and a 16,384-tok
 
 The first authenticated sync queues existing custom foods and all meal-log snapshots, including archived foods and deleted entries. A per-owner SQLite marker makes this upgrade repeat-safe. New saves, deletes and Undo commit with their outbox snapshot, then request sync without delaying the UI. Shared USDA and branded reference rows remain local; meal logs contain their food name, serving and nutrient snapshot and need no catalog foreign key.
 
-Supabase `foods` and `food_log_entries` use owner RLS and soft deletion. Timestamp guards reject stale replay, while newer Undo updates restore entries. Pulls paginate the full food history, normalize timestamps, and preserve pending local writes. Outbox selection excludes other accounts’ food records. Validate ownership and replay with `supabase/tests/food_sync.sql` (rollback-only).
+Supabase `foods` and `food_log_entries` use owner RLS and soft deletion. `food_log_entries` is also readable and addable by a connected friend (see Food friends). Timestamp guards reject stale replay, while newer Undo updates restore entries. Pulls paginate the full food history, normalize timestamps, and preserve pending local writes. Outbox selection excludes other accounts’ food records. Validate ownership and replay with `supabase/tests/food_sync.sql` (rollback-only).
+
+### Food friends
+
+`friendships` holds one row per connected pair. Clients can read and delete their own rows but not insert them: `create_friend_invite` and `accept_friend_invite` (security definer) are the only way in, using a single-use, 7-day code in `friend_invites`, which clients cannot read. RLS on `food_log_entries` lets a friend select the log, insert entries, and update only entries they added. A trigger stamps `added_by` and `added_by_name` from the session. Sync refreshes friendships before uploading, so meals for someone who has disconnected are dropped, then pulls each friend's last 30 days into the separate `friend_food_entries` table. A server without these tables is treated as having no friends.
 
 ### User goals
 

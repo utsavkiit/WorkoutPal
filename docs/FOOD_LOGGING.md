@@ -34,6 +34,20 @@ Progress → Weekly review has a **Daily nutrition goals** card (also shown on e
 - When a goal stopped applying is derived, not stored. In Supabase, query `user_goal_periods`, which adds `valid_to` (exclusive; null is current) and `superseded_by`.
 - `domain` also allows `strength`, but nothing writes it yet. Training goals still live in `coaching_profiles`.
 
+## Friends and shared meals
+
+Two people can connect from Settings → Friends (`app/friends.tsx`). Each needs their own account. One creates a single-use code that lasts 7 days and the other enters it; there is no other way to connect. Either side can disconnect, which ends access at once. Meals already added stay in the log they were added to.
+
+- Friends see each other's food log and can add to it. Workouts, goals, custom foods and coaching stay private.
+- The Food tab gains a person switch. A friend's day is read-only apart from meals the user added, which can be removed. It goes back 30 days.
+- The log screen asks **Who's this for?**: me, the friend, or a split. A split takes the total amount and the user's share (50% to start); the two parts always add up to the total, and are saved together or not at all. The screen also names what the friend already has for that meal.
+- Shared meals show "Added by <name>". The server sets this from the signed-in account (`stamp_food_log_author`), so the app cannot claim someone else's name.
+- Once an entry is removed, a friend cannot bring it back; only its owner can.
+- On the phone a friend's meals live in `friend_food_entries`, apart from `food_log_entries`, so they never count in the user's totals, recents or goals. They work offline: the row and its `friend_food_log_entry` outbox item commit together. If the friend disconnects first, unsent meals are dropped.
+- `food_log_entries` in Supabase is therefore readable by friends. **Queries made as a user must filter by `owner_id`.**
+
+Access rules and invites are tested by `supabase/tests/food_friends.sql` (rollback-only).
+
 ## USDA catalog
 
 - Source: USDA FoodData Central **SR Legacy** (public domain / CC0), about 7,300 foods after dropping baby foods, Alaska Native foods and commodity entries.

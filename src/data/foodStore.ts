@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS food_log_entries (
   meal TEXT NOT NULL CHECK (meal IN ('breakfast','lunch','dinner','snack')), logged_on TEXT NOT NULL,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
   confidence TEXT CHECK (confidence IN ('high','medium','low')),
+  added_by TEXT, added_by_name TEXT,
   ${microDdl}
 );
 CREATE INDEX IF NOT EXISTS food_log_day ON food_log_entries(logged_on, created_at);
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS food_catalog_state (key TEXT PRIMARY KEY, value TEXT 
 export async function upgradeFoodSchema(db: DB): Promise<void> {
   const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(food_log_entries)');
   if (!columns.some(column => column.name === 'confidence')) await db.runAsync("ALTER TABLE food_log_entries ADD COLUMN confidence TEXT CHECK (confidence IN ('high','medium','low'))");
+  for (const column of ['added_by', 'added_by_name']) if (!columns.some(existing => existing.name === column)) await db.runAsync(`ALTER TABLE food_log_entries ADD COLUMN ${column} TEXT`);
   for (const table of ['foods', 'food_log_entries']) {
     const existing = new Set((await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`)).map(column => column.name));
     for (const column of MICRO_COLUMNS) if (!existing.has(column)) await db.runAsync(`ALTER TABLE ${table} ADD COLUMN ${column} REAL`);
@@ -52,10 +54,10 @@ const SEED_CHUNK = 60;
 const SEED_EPOCH = '2018-04-01T00:00:00.000Z';
 
 type FoodRow = { id: string; owner_id: string | null; name: string; source: FoodSource; fdc_id: number | null; category: string | null; brand: string | null; serving_label: string; serving_grams: number | null; calories: number; protein_g: number; carbs_g: number; fat_g: number; archived: number; created_at: string; updated_at: string };
-type EntryRow = { id: string; owner_id: string | null; food_id: string; food_name: string; serving_label: string; serving_grams: number | null; quantity: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; meal: Meal; confidence: Confidence | null; logged_on: string; created_at: string; updated_at: string; deleted_at: string | null };
+export type EntryRow = { id: string; owner_id: string | null; food_id: string; food_name: string; serving_label: string; serving_grams: number | null; quantity: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; meal: Meal; confidence: Confidence | null; logged_on: string; created_at: string; updated_at: string; deleted_at: string | null; added_by?: string | null; added_by_name?: string | null };
 
 const toFood = (r: FoodRow): Food => ({ id: r.id, ownerId: r.owner_id, name: r.name, source: r.source, fdcId: r.fdc_id, category: r.category, brand: r.brand, servingLabel: r.serving_label, servingGrams: r.serving_grams, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, micros: microsFromColumns(r), archived: !!r.archived, createdAt: r.created_at, updatedAt: r.updated_at });
-const toEntry = (r: EntryRow): FoodLogEntry => ({ id: r.id, ownerId: r.owner_id, foodId: r.food_id, foodName: r.food_name, servingLabel: r.serving_label, servingGrams: r.serving_grams, quantity: r.quantity, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, micros: microsFromColumns(r), meal: r.meal, confidence: r.confidence, loggedOn: r.logged_on, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at });
+export const toEntry = (r: EntryRow): FoodLogEntry => ({ id: r.id, ownerId: r.owner_id, foodId: r.food_id, foodName: r.food_name, servingLabel: r.serving_label, servingGrams: r.serving_grams, quantity: r.quantity, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, micros: microsFromColumns(r), meal: r.meal, confidence: r.confidence, loggedOn: r.logged_on, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at, addedBy: r.added_by ?? null, addedByName: r.added_by_name ?? null });
 
 /**
  * Inserts the bundled USDA catalog once per catalog version. Re-running with the
@@ -153,6 +155,12 @@ export async function archiveCustomFood(db: DB, id: string, at: string): Promise
 export interface LogFoodInput { food: Food; quantity: number; meal: Meal; confidence: Confidence; day: string; id: string; at: string; ownerId: string | null }
 
 export async function logFood(db: DB, input: LogFoodInput): Promise<FoodLogEntry> {
+  await insertEntry(db, 'food_log_entries', input);
+  return (await getEntry(db, input.id))!;
+}
+
+/** One set of rules for the user's own log and for meals added to a friend's. */
+export async function insertEntry(db: DB, table: 'food_log_entries' | 'friend_food_entries', input: LogFoodInput): Promise<void> {
   const { food, quantity, meal, confidence, day, id, at, ownerId } = input;
   if (!(Number.isFinite(quantity) && quantity > 0)) throw new Error('Enter an amount greater than zero.');
   if (!MEALS.includes(meal)) throw new Error('Choose a meal.');
@@ -160,10 +168,9 @@ export async function logFood(db: DB, input: LogFoodInput): Promise<FoodLogEntry
   if (!isDayKey(day)) throw new Error('Invalid date.');
   const macros: Macros = scaleMacros(food, quantity);
   await db.runAsync(
-    `INSERT INTO food_log_entries (id,owner_id,food_id,food_name,serving_label,serving_grams,quantity,calories,protein_g,carbs_g,fat_g,meal,confidence,logged_on,created_at,updated_at,deleted_at,${microNames}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,${microMarks})`,
+    `INSERT INTO ${table} (id,owner_id,food_id,food_name,serving_label,serving_grams,quantity,calories,protein_g,carbs_g,fat_g,meal,confidence,logged_on,created_at,updated_at,deleted_at,${microNames}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,${microMarks})`,
     id, ownerId, food.id, brandedDisplayName(food), food.servingLabel, food.servingGrams, quantity, macros.calories, macros.proteinG, macros.carbsG, macros.fatG, meal, confidence, day, at, at, ...microColumnValues(scaleMicros(food.micros, quantity)),
   );
-  return (await getEntry(db, id))!;
 }
 
 export async function getEntry(db: DB, id: string): Promise<FoodLogEntry | null> {
