@@ -14,9 +14,9 @@ const client = {
       select: () => query, eq: () => query, order: () => query, limit: () => query,
       maybeSingle: () => Promise.resolve({ data: null, error: null }),
       range: () => Promise.resolve({ data: table === 'food_log_entries' ? uploaded.map(p => p.payload) : [], error: null }),
-      upsert: async (payload: any) => {
+      upsert: async (payload: any, options: any) => {
         if (rejectWrites) return { error: { message: 'network lost' } };
-        uploaded.push({ table, payload }); return { error: null };
+        uploaded.push({ table, payload, options }); return { error: null };
       },
       then: (resolve: any) => Promise.resolve({ data: [], error: null }).then(resolve),
     };
@@ -31,7 +31,7 @@ const client = {
     getOutbox: async (owner: string) => queue.filter(i => JSON.parse(i.payload).owner_id === owner).slice(0, 50),
     completeOutbox: async (id: string) => { queue = queue.filter(i => i.id !== id); },
     failOutbox: async (id: string) => { queue.find(i => i.id === id).attempts++; },
-    mergeFoodRemoteData: async (...args: any[]) => { merged.push(args); },
+    mergeFoodRemoteData: async (...args: any[]) => { merged.push(args); }, mergeUserGoals: async () => {},
   },
 };
 registerHooks({
@@ -64,6 +64,14 @@ test('production sync preserves offline writes, retries errors, drains upgrade b
   assert.equal(merged[0][1].length, 120);
   assert.equal(await pushPending(session), 'idle');
   assert.equal(uploaded.length, 120, 'successful writes are not sent again');
+});
+
+test('goals upload as inserts, so a replay never needs permission to change history', async () => {
+  const { pushPending } = await import('./sync');
+  const before = uploaded.length;
+  queue = ['owner', 'other'].map(owner => ({ id: `goal-${owner}`, entity_id: owner, entity: 'user_goal', operation: 'insert', attempts: 0, payload: JSON.stringify({ id: owner, owner_id: owner, target: 2200 }) }));
+  assert.equal(await pushPending({ user: { id: 'owner' } } as any), 'idle');
+  assert.deepEqual(uploaded.slice(before).map(u => [u.table, u.payload.id, u.options.ignoreDuplicates]), [['user_goals', 'owner', true]]);
 });
 
 test('food history pull paginates and propagates page failures without a partial merge', async () => {

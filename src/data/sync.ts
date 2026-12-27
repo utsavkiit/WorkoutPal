@@ -1,9 +1,10 @@
-import { foodSyncTable, pullFoodRows } from './foodSync';
+import { foodSyncTable, pullFoodRows, pullOwnedRows } from './foodSync';
 import * as Network from 'expo-network';
 import { Session } from '@supabase/supabase-js';
-import { attachLocalOwner, mergeFoodRemoteData, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
+import { attachLocalOwner, mergeFoodRemoteData, mergeUserGoals, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
 import { supabase } from './supabase';
 import { Routine, WorkoutSession } from '../types';
+import { UserGoalRow } from './goalStore';
 import { RemoteFeedCardRow } from './feedStore';
 import { CoachingCheckInV1, CoachingProfileV1 } from '../coaching/goals';
 import { StoredCoachReviewV1 } from '../coaching/reviews';
@@ -50,7 +51,12 @@ export async function pushPending(session: Session) {
   for await (const item of pendingOutbox(session.user.id)) {
     try {
       const payload = JSON.parse(item.payload);
-      if (item.entity === 'food' || item.entity === 'food_log_entry') {
+      if (item.entity === 'user_goal') {
+        if (payload.owner_id !== session.user.id) continue;
+        // Goals are append-only, so a replay of one already uploaded is ignored.
+        const { error } = await client.from('user_goals').upsert(payload, { onConflict: 'id', ignoreDuplicates: true });
+        if (error) throw error;
+      } else if (item.entity === 'food' || item.entity === 'food_log_entry') {
         // Never relabel another account's queued data as the current user.
         if (payload.owner_id !== session.user.id) continue;
         const { error } = await client.from(foodSyncTable(item.entity)).upsert(payload, { onConflict: 'id' });
@@ -260,6 +266,9 @@ export async function pushPending(session: Session) {
       const [foods, entries] = await Promise.all([pullFoodRows(client, 'food', session.user.id), pullFoodRows(client, 'food_log_entry', session.user.id)]);
       await mergeFoodRemoteData(foods, entries, session.user.id);
     } catch (error) { failed = true; console.error('[sync] food pull failed:', errorMessage(error)); }
+    try {
+      await mergeUserGoals(await pullOwnedRows<UserGoalRow>(client, 'user_goals', session.user.id), session.user.id);
+    } catch (error) { failed = true; console.error('[sync] goals pull failed:', errorMessage(error)); }
   }
   return failed ? 'error' as const : 'idle' as const;
 }

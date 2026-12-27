@@ -3,10 +3,12 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { listFoodLog } from '../data/database';
-import { FoodLogEntry, MEAL_LABELS, defaultMeal, formatKcal, formatMacro, localDayKey, totalMacros } from '../nutrition/food';
+import { getNutritionGoals, listFoodLog } from '../data/database';
+import { FoodLogEntry, MEAL_LABELS, defaultMeal, formatKcal, localDayKey, totalMacros } from '../nutrition/food';
+import { NutritionGoals } from '../nutrition/goals';
 import { useTheme } from '../theme';
 import { display } from '../typography';
+import { CalorieGoal } from './CalorieGoal';
 import { MacroRow } from './MacroRow';
 import { Text } from './Text';
 import { Card, PrimaryButton } from './ui';
@@ -15,9 +17,10 @@ import { Card, PrimaryButton } from './ui';
 export function TodayFood() {
   const t = useTheme(); const router = useRouter(); const { revision } = useApp();
   const [entries, setEntries] = useState<FoodLogEntry[]>([]);
+  const [goals, setGoals] = useState<NutritionGoals | null>(null);
   useEffect(() => {
     let alive = true;
-    listFoodLog(localDayKey()).then((items) => { if (alive) setEntries(items); }).catch((error: unknown) => console.warn('[today] food failed:', error));
+    Promise.all([listFoodLog(localDayKey()), getNutritionGoals(localDayKey())]).then(([items, next]) => { if (alive) { setEntries(items); setGoals(next); } }).catch((error: unknown) => console.warn('[today] food failed:', error));
     return () => { alive = false; };
   }, [revision]);
   const total = totalMacros(entries); const meal = defaultMeal();
@@ -27,7 +30,8 @@ export function TodayFood() {
       <Text style={[styles.unit, { color: t.secondary }]}>kcal today</Text>
       <Ionicons name="chevron-forward" size={20} color={t.secondary} />
     </Pressable>
-    {entries.length > 0 && <MacroRow protein={`${formatMacro(total.proteinG)} g`} carbs={`${formatMacro(total.carbsG)} g`} fat={`${formatMacro(total.fatG)} g`} />}
+    {goals?.calories != null && <CalorieGoal idPrefix="today" calories={total.calories} goal={goals.calories} />}
+    {entries.length > 0 && <MacroRow total={total} goals={goals} />}
     <PrimaryButton kind="secondary" testID="today-add-food" title={meal === 'snack' ? 'Add a snack' : `Add ${MEAL_LABELS[meal].toLowerCase()}`} onPress={() => router.push({ pathname: '/food/add', params: { day: localDayKey(), meal } })} />
   </Card>;
 }

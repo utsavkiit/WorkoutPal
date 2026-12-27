@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MICRONUTRIENTS, MICRO_COLUMNS, cleanMicros, formatMicro, microColumnValues, microErrors, microsFromColumns, microsFromFdc, microsFromTuple, percentDailyValue, scaleMicros, totalMicros } from './micros';
+import { MICRONUTRIENTS, MICRO_COLUMNS, cleanMicros, formatMicro, microColumnValues, microErrors, microsFromColumns, microsFromFdc, microsFromTuple, scaleMicros, totalMicros } from './micros';
 
 const nutrient = (key: string) => MICRONUTRIENTS.find(n => n.key === key)!;
 
@@ -47,9 +47,7 @@ test('day totals say how many foods they come from', () => {
   assert.deepEqual(totalMicros([]), []);
 });
 
-test('daily value percentages, formatting and limits', () => {
-  assert.equal(percentDailyValue(nutrient('vitaminDMcg'), 5), 25);
-  assert.equal(percentDailyValue(nutrient('omega3G'), 1), null);
+test('formatting and limits', () => {
   assert.deepEqual([0, 0.044, 2.44, 99.96, 1840.4].map(formatMicro), ['0', '0.04', '2.4', '100', '1840']);
   assert.deepEqual(microErrors({ fiberG: 5 }), []);
   assert.equal(microErrors({ fiberG: -1, sodiumMg: NaN, vitaminDMcg: 60000 }).length, 3);

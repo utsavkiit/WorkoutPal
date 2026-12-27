@@ -23,6 +23,16 @@ The **Food** tab replaced the Coach tab. Coach reviews and recommendations open 
 - Entries logged before this existed keep null nutrients; they are not back-filled. A brand saved earlier gains its nutrients when it is picked again from an online search.
 - To add a nutrient: add it to `MICRONUTRIENTS` (the bundled catalog follows its order), add the Supabase columns, regenerate `usdaFoods.json` and bump `USDA_CATALOG_VERSION`.
 
+## Daily goals
+
+Progress → Weekly review has a **Daily nutrition goals** card (also shown on each review) that opens `app/coach/nutrition.tsx`. Calories, protein, carbs, fat and every nutrient above can have a daily goal; all are optional.
+
+- The Food tab and Today show a calorie bar with what is left or how far over the day is. Each macro with a goal gets its own bar. A bar is full at the goal.
+- Vitamins and minerals are measured against the goal, or the FDA Daily Value where none is set. Going over turns the bar red only for calories and for nutrients marked `limit`, such as sodium.
+- Goals live in `user_goals` (`src/data/goalStore.ts`), one row per goal: domain, metric, target, unit and `valid_from`. The table is **temporal and append-only**. A newer row for the same metric supersedes the older one from its `valid_from` day; the latest save wins on the same day. A null target ends the goal. Past days are always shown against the goals they had.
+- When a goal stopped applying is derived, not stored. In Supabase, query `user_goal_periods`, which adds `valid_to` (exclusive; null is current) and `superseded_by`.
+- `domain` also allows `strength`, but nothing writes it yet. Training goals still live in `coaching_profiles`.
+
 ## USDA catalog
 
 - Source: USDA FoodData Central **SR Legacy** (public domain / CC0), about 7,300 foods after dropping baby foods, Alaska Native foods and commodity entries.
@@ -48,6 +58,7 @@ Until it is deployed, brand search shows an error with a retry; everything else 
 ## Data
 
 - SQLite first: `foods`, `food_log_entries`, `food_catalog_state` (`src/data/foodStore.ts`). Columns added after the first release go through `upgradeFoodSchema`, which runs at launch and keeps existing rows.
+- Goals sync as inserts only; the app has no permission to update or delete them.
 - Custom foods and log entries sync to Supabase through the outbox (`src/data/foodSync.ts`); USDA and picked brand foods stay on the phone.
 - USDA and branded ids are deterministic (`usdaFoodId(fdcId)`). Entries are soft-deleted (`deleted_at`) for Undo.
 

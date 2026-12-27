@@ -34,13 +34,14 @@ export async function mergeFoodSyncRow(db: DB, entity: FoodSyncEntity, row: Food
 }
 
 /** Paginate history: Supabase caps a single select, which would otherwise silently truncate a diet backup. */
-export async function pullFoodRows(client: SupabaseClient, entity: FoodSyncEntity, ownerId: string): Promise<FoodSyncRow[]> {
-  const rows: FoodSyncRow[] = [];
+export const pullFoodRows = (client: SupabaseClient, entity: FoodSyncEntity, ownerId: string) => pullOwnedRows<FoodSyncRow>(client, foodSyncTable(entity), ownerId);
+export async function pullOwnedRows<Row>(client: SupabaseClient, table: string, ownerId: string): Promise<Row[]> {
+  const rows: Row[] = [];
   const pageSize = 500;
   for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await client.from(foodSyncTable(entity)).select('*').eq('owner_id', ownerId).order('id').range(offset, offset + pageSize - 1);
+    const { data, error } = await client.from(table).select('*').eq('owner_id', ownerId).order('id').range(offset, offset + pageSize - 1);
     if (error) throw error;
-    rows.push(...(data ?? []) as FoodSyncRow[]);
+    rows.push(...(data ?? []) as Row[]);
     if ((data?.length ?? 0) < pageSize) return rows;
   }
 }

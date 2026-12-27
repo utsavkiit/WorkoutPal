@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { display } from '../../src/typography';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { CalorieGoal } from '../../src/components/CalorieGoal';
 import { ConfidenceIcon } from '../../src/components/ConfidenceIcon';
 import { MacroRow } from '../../src/components/MacroRow';
 import { Micronutrients } from '../../src/components/Micronutrients';
@@ -9,8 +10,9 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, PrimaryButton, Screen, ScreenTitle } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
-import { deleteFoodEntry, listFoodLog, rateFoodEntry, undoDeleteFoodEntry } from '../../src/data/database';
+import { deleteFoodEntry, getNutritionGoals, listFoodLog, rateFoodEntry, undoDeleteFoodEntry } from '../../src/data/database';
 import { CONFIDENCES, CONFIDENCE_LABELS, Confidence, FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, defaultMeal, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
+import { NutritionGoals } from '../../src/nutrition/goals';
 import { totalMicros } from '../../src/nutrition/micros';
 import { useTheme } from '../../src/theme';
 
@@ -18,13 +20,14 @@ export default function FoodScreen() {
   const t = useTheme(); const router = useRouter(); const { revision, refresh, syncNow } = useApp();
   const [day, setDay] = useState(localDayKey());
   const [entries, setEntries] = useState<FoodLogEntry[]>([]);
+  const [goals, setGoals] = useState<NutritionGoals | null>(null);
   const [undo, setUndo] = useState<FoodLogEntry | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const today = localDayKey();
 
   useEffect(() => {
     let cancelled = false;
-    listFoodLog(day).then(items => { if (!cancelled) setEntries(items); }).catch(console.warn);
+    Promise.all([listFoodLog(day), getNutritionGoals(day)]).then(([items, next]) => { if (!cancelled) { setEntries(items); setGoals(next); } }).catch(console.warn);
     return () => { cancelled = true; };
   }, [day, revision]);
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
@@ -50,9 +53,10 @@ export default function FoodScreen() {
       </View>
       <Card>
         <Text testID="food-total-calories" style={[styles.kcal, { color: t.text }]}>{formatKcal(total.calories)}<Text style={[styles.kcalUnit, { color: t.secondary }]}> kcal</Text></Text>
-        <View style={styles.macros}><MacroRow idPrefix="food-total-" protein={`${formatMacro(total.proteinG)} g`} carbs={`${formatMacro(total.carbsG)} g`} fat={`${formatMacro(total.fatG)} g`} /></View>
+        {goals?.calories != null && <View style={styles.goal}><CalorieGoal idPrefix="food" calories={total.calories} goal={goals.calories} /></View>}
+        <View style={styles.macros}><MacroRow idPrefix="food-total-" total={total} goals={goals} /></View>
       </Card>
-      {entries.length > 0 && <Micronutrients idPrefix="food-micros" totals={totalMicros(entries)} />}
+      {entries.length > 0 && <Micronutrients idPrefix="food-micros" totals={totalMicros(entries)} goals={goals?.micros} />}
       <PrimaryButton testID="add-food" title="Add food" onPress={() => add(defaultMeal())} />
       {MEALS.map(meal => {
         const items = entries.filter(e => e.meal === meal); const sub = totalMacros(items);
@@ -91,6 +95,7 @@ const styles = StyleSheet.create({
   dayLabel: { fontSize: 19, fontWeight: '800' },
   kcal: { ...display(44), marginTop: 4 },
   kcalUnit: { fontSize: 18, fontWeight: '700' },
+  goal: { marginTop: 10 },
   macros: { marginTop: 14 },
   meal: { gap: 8, marginTop: 6 },
   mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
