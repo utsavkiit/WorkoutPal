@@ -45,6 +45,9 @@ test('day totals say how many foods they come from', () => {
   ]);
   assert.deepEqual(totals.map(t => [t.nutrient.key, t.amount, t.known, t.of]), [['fiberG', 7, 2, 3], ['ironMg', 1, 1, 3]]);
   assert.deepEqual(totalMicros([]), []);
+  const [zinc] = totalMicros([{ micros: { zincMg: 2 } }, { micros: {} }], { zincMg: 15 });
+  assert.deepEqual([zinc.amount, zinc.known, zinc.of, zinc.supplements], [17, 1, 2, 15], 'supplements add to the total without counting as a food');
+  assert.equal(totalMicros([], { zincMg: 15 }).length, 1);
 });
 
 test('formatting and limits', () => {

@@ -217,6 +217,7 @@ name under each plate from the full day name, so nothing extra is stored.
 | Food persistence | SQLite-first saves with atomic outbox snapshots; custom foods and meal logs sync to owner-protected Supabase tables | `src/data/foodStore.ts`, `src/data/foodSync.ts`, `src/data/database.ts` |
 | Food UI | Day log and add/search flow | `app/(tabs)/food.tsx`, `app/food/add.tsx` |
 | Goals | Daily nutrition goals set in the weekly review; temporal, append-only rows synced to Supabase | `src/nutrition/goals.ts`, `src/data/goalStore.ts`, `app/coach/nutrition.tsx` |
+| Medications and supplements | What the user takes, assumed taken as set; temporal, append-only rows synced to Supabase | `src/regimen/regimen.ts`, `src/data/regimenStore.ts`, `app/regimen/` |
 | Brand lookup | Signed-in proxy to USDA FoodData Central Branded data; holds `FDC_API_KEY` server-side and stores nothing | `src/services/foodBrands.ts`, `supabase/functions/food-brands/` |
 | Coach UI | Chat composer, history, retry, feedback, New chat, memories, candidates, summaries, and open threads | `src/components/CoachChat.tsx`, `app/coach/memories.tsx` |
 | Chat orchestration | Starts turns, reads local context, invokes functions, validates replies, triggers consolidation | `src/services/coachChat.ts` |
@@ -766,3 +767,7 @@ Supabase `foods` and `food_log_entries` use owner RLS and soft deletion. Timesta
 ### User goals
 
 `user_goals` holds one row per goal (domain, metric, target, unit, `valid_from`) in SQLite and Supabase. Rows are never updated: a newer row for the same metric supersedes the older one, and a null target ends the goal. The app reads the latest row at or before the day being shown, so history keeps the goals it had. Each new row commits with its outbox item, uploads as an insert that ignores duplicates, and pulls add only unknown ids, so devices cannot conflict. Goals set before signing in are claimed at the first sync. Supabase grants only select and insert to the owner, and the `user_goal_periods` view (security invoker) derives `valid_to` and `superseded_by`. Training goals remain in `coaching_profiles`; the `strength` domain is reserved and not written yet. Validate with `supabase/tests/user_goals.sql` (rollback-only).
+
+### Medications and supplements
+
+`user_regimen` holds one row per version of an item (type, name, dose, frequency, per-dose nutrients, `valid_from`) in SQLite and Supabase. It follows the `user_goals` rules: rows are only added, a newer row for the same `item_id` supersedes the older one from its `valid_from` day, `active = false` stops the item, uploads are inserts that ignore duplicates, and Supabase grants the owner only select and insert. There is no intake log, so scheduled doses are assumed taken, not confirmed. The `user_regimen_periods` view (security invoker) derives `valid_to` and `superseded_by` for agents that read history. The app does not send this data to Coach: `CoachingContextV1` does not include it. Validate with `supabase/tests/user_regimen.sql` (rollback-only).

@@ -8,12 +8,13 @@ import { Micronutrients } from '../../src/components/Micronutrients';
 import { Text } from '../../src/components/Text';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, PrimaryButton, Screen, ScreenTitle } from '../../src/components/ui';
+import { Card, ListRow, PrimaryButton, Screen, ScreenTitle } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
-import { deleteFoodEntry, getNutritionGoals, listFoodLog, rateFoodEntry, undoDeleteFoodEntry } from '../../src/data/database';
+import { deleteFoodEntry, getNutritionGoals, listFoodLog, listRegimen, rateFoodEntry, undoDeleteFoodEntry } from '../../src/data/database';
 import { CONFIDENCES, CONFIDENCE_LABELS, Confidence, FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, defaultMeal, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
 import { NutritionGoals } from '../../src/nutrition/goals';
 import { totalMicros } from '../../src/nutrition/micros';
+import { RegimenVersion, regimenOn, supplementMicros } from '../../src/regimen/regimen';
 import { useTheme } from '../../src/theme';
 
 export default function FoodScreen() {
@@ -21,13 +22,14 @@ export default function FoodScreen() {
   const [day, setDay] = useState(localDayKey());
   const [entries, setEntries] = useState<FoodLogEntry[]>([]);
   const [goals, setGoals] = useState<NutritionGoals | null>(null);
+  const [regimen, setRegimen] = useState<RegimenVersion[]>([]);
   const [undo, setUndo] = useState<FoodLogEntry | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const today = localDayKey();
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([listFoodLog(day), getNutritionGoals(day)]).then(([items, next]) => { if (!cancelled) { setEntries(items); setGoals(next); } }).catch(console.warn);
+    Promise.all([listFoodLog(day), getNutritionGoals(day), listRegimen()]).then(([items, next, versions]) => { if (!cancelled) { setEntries(items); setGoals(next); setRegimen(versions); } }).catch(console.warn);
     return () => { cancelled = true; };
   }, [day, revision]);
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
@@ -43,6 +45,9 @@ export default function FoodScreen() {
   const add = (meal: Meal) => router.push({ pathname: '/food/add', params: { day, meal } });
 
   const total = totalMacros(entries);
+  // Supplements are assumed taken, but not on days that have not come yet.
+  const micros = totalMicros(entries, day <= today ? supplementMicros(regimen, day) : {});
+  const taking = regimenOn(regimen, day).filter(item => item.active);
   return <Screen>
     <ScrollView testID="food-scroll" contentContainerStyle={styles.content}>
       <ScreenTitle testID="screen-food-title" title="Food" />
@@ -56,7 +61,8 @@ export default function FoodScreen() {
         {goals?.calories != null && <View style={styles.goal}><CalorieGoal idPrefix="food" calories={total.calories} goal={goals.calories} /></View>}
         <View style={styles.macros}><MacroRow idPrefix="food-total-" total={total} goals={goals} /></View>
       </Card>
-      {entries.length > 0 && <Micronutrients idPrefix="food-micros" totals={totalMicros(entries)} goals={goals?.micros} />}
+      {(entries.length > 0 || micros.length > 0) && <Micronutrients idPrefix="food-micros" totals={micros} goals={goals?.micros} />}
+      <Card style={styles.regimen}><ListRow first testID="open-regimen" title="Medications and supplements" detail={taking.length ? taking.map(item => item.name).join(', ') : 'Add what you take. No daily logging.'} onPress={() => router.push('/regimen')} /></Card>
       <PrimaryButton testID="add-food" title="Add food" onPress={() => add(defaultMeal())} />
       {MEALS.map(meal => {
         const items = entries.filter(e => e.meal === meal); const sub = totalMacros(items);
@@ -97,6 +103,7 @@ const styles = StyleSheet.create({
   kcalUnit: { fontSize: 18, fontWeight: '700' },
   goal: { marginTop: 10 },
   macros: { marginTop: 14 },
+  regimen: { paddingVertical: 0 },
   meal: { gap: 8, marginTop: 6 },
   mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   mealTitle: { fontSize: 20, fontWeight: '800' },

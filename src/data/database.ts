@@ -62,6 +62,8 @@ import {
 } from './foodStore';
 import { UserGoalRow, attachGoalOwner, goalSchema, goalsForDay, mergeUserGoal, saveGoals } from './goalStore';
 import { NutritionGoals, NutritionGoalsInput } from '../nutrition/goals';
+import { RegimenChange, UserRegimenRow, attachRegimenOwner, listRegimenVersions, mergeRegimenRow, regimenSchema, saveRegimenChange } from './regimenStore';
+import { RegimenVersion } from '../regimen/regimen';
 import { BrandedFood } from '../nutrition/brandedFoods';
 import { Confidence, CustomFoodInput, Food, FoodLogEntry, Meal, UsdaFoodRow } from '../nutrition/food';
 
@@ -217,7 +219,7 @@ CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(se
 
 async function initializeDatabaseOnce() {
   const db = await database();
-  await db.execAsync(schema + planSchema + feedSchema + foodSchema + goalSchema);
+  await db.execAsync(schema + planSchema + feedSchema + foodSchema + goalSchema + regimenSchema);
   await upgradeFoodSchema(db);
   const pref = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM preferences');
   if (!pref?.count) await db.runAsync('INSERT INTO preferences VALUES (?, ?, ?, ?)', 'local', 'lb', 90, now());
@@ -634,7 +636,7 @@ async function enqueueRoutine(id: string) { const routine = await getRoutine(id)
 async function enqueueWorkout(id: string) { const workout = await getWorkout(id); if (workout) await enqueue('workout', id, 'snapshot', workout); }
 export async function getOutbox(ownerId?: string) {
   const db = await database();
-  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry','user_goal') OR json_extract(payload,'$.owner_id')=?" : '';
+  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry','user_goal','user_regimen') OR json_extract(payload,'$.owner_id')=?" : '';
   return db.getAllAsync<OutboxRow>(`SELECT * FROM outbox ${ownerFilter} ORDER BY created_at, rowid LIMIT 50`, ...(ownerId ? [ownerId] : []));
 }
 export async function completeOutbox(id: string) { const db = await database(); await db.runAsync('DELETE FROM outbox WHERE id=?', id); }
@@ -662,6 +664,7 @@ export async function attachLocalOwner(ownerId: string) {
     await db.runAsync('UPDATE fitness_feed_feedback SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await attachFoodOwner(db, ownerId);
     for (const row of await attachGoalOwner(db, ownerId)) await enqueueWithDatabase(db, 'user_goal', row.id, 'insert', row);
+    for (const row of await attachRegimenOwner(db, ownerId)) await enqueueWithDatabase(db, 'user_regimen', row.id, 'insert', row);
     // Upgrade existing local-only installs once per owner, including archived foods and tombstones.
     const key = `cloud_sync_v1:${ownerId}`;
     const backfilled = await db.getFirstAsync('SELECT value FROM food_catalog_state WHERE key=?', key);
@@ -1553,4 +1556,21 @@ export async function saveNutritionGoals(input: NutritionGoalsInput, day: string
 export async function mergeUserGoals(rows: UserGoalRow[], ownerId: string): Promise<void> {
   const db = await database();
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { for (const row of rows) await mergeUserGoal(db, row, ownerId); }));
+}
+
+/** Every version of every medication and supplement, including stopped ones. */
+export async function listRegimen(): Promise<RegimenVersion[]> { return listRegimenVersions(await database(), foodSessionOwner); }
+
+/** Adds, changes, stops or restarts an item from `change.from` on. The version it supersedes stays as history. */
+export async function saveRegimen(change: RegimenChange, today: string): Promise<void> {
+  const db = await database(); const at = now();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const row = await saveRegimenChange(db, change, { today, at, ownerId: foodSessionOwner, makeId });
+    if (row) await enqueueWithDatabase(db, 'user_regimen', row.id, 'insert', row);
+  }));
+}
+
+export async function mergeUserRegimen(rows: UserRegimenRow[], ownerId: string): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { for (const row of rows) await mergeRegimenRow(db, row, ownerId); }));
 }

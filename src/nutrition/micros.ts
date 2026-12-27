@@ -93,14 +93,15 @@ export function microsFromFdc(amounts: ReadonlyMap<number, number>): Micros {
   });
 }
 
-export interface MicroTotal { nutrient: MicroNutrient; amount: number; /** Entries that report this nutrient. */ known: number; /** Entries counted. */ of: number }
+export interface MicroTotal { nutrient: MicroNutrient; amount: number; /** Entries that report this nutrient. */ known: number; /** Entries counted. */ of: number; /** Part of the amount assumed taken from supplements. */ supplements?: number }
 
-/** Day totals for the nutrients at least one live entry reports. `known < of` means the true total is higher or equal. */
-export function totalMicros(entries: readonly { micros: Micros; deletedAt?: string | null }[]): MicroTotal[] {
+/** Day totals for the nutrients at least one live entry or supplement reports. `known < of` means the true total is higher or equal. */
+export function totalMicros(entries: readonly { micros: Micros; deletedAt?: string | null }[], supplements: Micros = {}): MicroTotal[] {
   const live = entries.filter(e => !e.deletedAt);
   return MICRONUTRIENTS.flatMap(nutrient => {
-    const values = live.map(e => e.micros[nutrient.key]).filter((v): v is number => v !== undefined);
-    return values.length ? [{ nutrient, amount: round3(values.reduce((a, b) => a + b, 0)), known: values.length, of: live.length }] : [];
+    const values = live.map(e => e.micros[nutrient.key]).filter((v): v is number => v !== undefined); const extra = supplements[nutrient.key];
+    if (!values.length && extra === undefined) return [];
+    return [{ nutrient, amount: round3(values.reduce((a, b) => a + b, extra ?? 0)), known: values.length, of: live.length, ...(extra === undefined ? {} : { supplements: extra }) }];
   });
 }
 

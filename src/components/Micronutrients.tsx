@@ -27,15 +27,16 @@ export function Micronutrients({ totals, goals, idPrefix }: { totals: readonly M
           const rows = totals.filter(total => total.nutrient.group === group);
           return rows.length > 0 && <View key={group}>
             <Text style={[styles.group, { color: t.secondary }]}>{MICRO_GROUP_LABELS[group]}</Text>
-            {rows.map(({ nutrient, amount, known, of }) => {
+            {rows.map(({ nutrient, amount, known, of, supplements }) => {
               const target = microTarget(nutrient, goals); const own = goals?.[nutrient.key] !== undefined;
               const percent = target === null ? null : goalProgress(amount, target).percent;
               const share = percent === null ? '' : `${percent}%${nutrient.limit ? ' of limit' : ''}`;
-              return <View key={nutrient.key} accessible accessibilityLabel={`${nutrient.label}, ${formatMicro(amount)} ${nutrient.unit}${percent === null ? '' : `, ${percent} percent of ${nutrient.limit ? 'the daily limit' : own ? 'your goal' : 'the daily value'}`}${known < of ? `, from ${known} of ${of} foods` : ''}`} style={[styles.row, { borderTopColor: t.border }]}>
+              return <View key={nutrient.key} accessible accessibilityLabel={`${nutrient.label}, ${formatMicro(amount)} ${nutrient.unit}${percent === null ? '' : `, ${percent} percent of ${nutrient.limit ? 'the daily limit' : own ? 'your goal' : 'the daily value'}`}${known < of ? `, from ${known} of ${of} foods` : ''}${supplements === undefined ? '' : `, ${formatMicro(supplements)} ${nutrient.unit} from supplements`}`} style={[styles.row, { borderTopColor: t.border }]}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.name, { color: t.text }]}>{nutrient.label}</Text>
                   {target !== null && <View style={styles.bar}><ProgressBar testID={`${idPrefix}-${nutrient.key}-bar`} label={nutrient.label} amount={amount} goal={target} color={t.text} height={4} limit={nutrient.limit} /></View>}
                   {known < of && <Text style={[styles.sub, { color: t.secondary }]}>From {known} of {of} foods</Text>}
+                  {supplements !== undefined && <Text testID={`${idPrefix}-${nutrient.key}-supplements`} style={[styles.sub, { color: t.secondary }]}>{formatMicro(supplements)} {nutrient.unit} from supplements</Text>}
                 </View>
                 <Text testID={`${idPrefix}-${nutrient.key}`} style={[styles.amount, { color: t.text }]}>{formatMicro(amount)} {nutrient.unit}</Text>
                 <Text style={[styles.percent, { color: t.secondary }]}>{share}</Text>
