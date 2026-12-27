@@ -442,8 +442,10 @@ describe('Local workout persistence', () => {
     };
     const rows = async count => {
       const found = element(by.label('Delete Bananas, raw'));
-      if (count) await expect(found.atIndex(count - 1)).toExist();
-      await expect(found.atIndex(count)).not.toExist();
+      if (count === 0) return expect(found).not.toExist();
+      // Detox ignores the index in existence checks, so count the matches. It lists `elements` only for several.
+      const matches = await found.getAttributes(); const shown = matches.elements ? matches.elements.length : 1;
+      if (shown !== count) throw new Error(`Expected ${count} logged foods to show, found ${shown}`);
     };
     await element(by.id('tab-food')).tap();
     await expect(element(by.id('meal-toggle-breakfast'))).not.toExist();
