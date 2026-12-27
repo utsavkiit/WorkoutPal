@@ -7,6 +7,7 @@ import {
 } from './foodStore';
 import { BrandedFood } from '../nutrition/brandedFoods';
 import { UsdaFoodRow, totalMacros, usdaFoodId } from '../nutrition/food';
+import { MICRONUTRIENTS, microsFromTuple } from '../nutrition/micros';
 import usdaFoods from './usdaFoods.json';
 
 const catalog = usdaFoods as UsdaFoodRow[];
@@ -33,7 +34,12 @@ test('the bundled USDA catalog is a complete, unique, plausible dataset', () => 
     assert.ok(kcal <= 9 * grams + 1, `${fdc} ${name} has more than 9 kcal/g`);
   }
   const egg = catalog.find(r => r[1] === 'Egg, whole, raw, fresh')!;
-  assert.deepEqual(egg.slice(3), ['1 large (50 g)', 50, 71.5, 6.3, 0.4, 4.8]);
+  assert.deepEqual(egg.slice(3, 9), ['1 large (50 g)', 50, 71.5, 6.3, 0.4, 4.8]);
+  const micros = microsFromTuple(egg[9]!);
+  assert.deepEqual([micros.vitaminDMcg, micros.seleniumMcg, micros.calciumMg, micros.vitaminB12Mcg], [1, 15.3, 28, 0.445]);
+  assert.equal(micros.addedSugarG, undefined, 'SR Legacy has no added sugar, which must not read as zero');
+  for (const row of catalog) for (const [key, value] of Object.entries(microsFromTuple(row[9] ?? []))) if (key.endsWith('G')) assert.ok(value <= row[4] * 1.02 + 0.1, `${row[1]} ${key}`);
+  for (const { key } of MICRONUTRIENTS.filter(n => n.key !== 'addedSugarG')) assert.ok(catalog.filter(row => microsFromTuple(row[9] ?? [])[key] !== undefined).length > catalog.length * 0.6, `${key} is well covered`);
 });
 
 test('seedUsdaFoods loads the catalog once and is idempotent', async () => {
@@ -207,7 +213,7 @@ test('attachFoodOwner claims only unowned custom foods and entries', async () =>
   } finally { raw.close(); }
 });
 
-const branded = (over: Partial<BrandedFood> = {}): BrandedFood => ({ fdcId: 2757738, name: 'Vanilla Greek Yogurt', brand: 'Chobani', category: 'Yogurt', servingLabel: '1 container (150 g)', servingGrams: 150, calories: 110, proteinG: 12, carbsG: 15, fatG: 0, ...over });
+const branded = (over: Partial<BrandedFood> = {}): BrandedFood => ({ fdcId: 2757738, name: 'Vanilla Greek Yogurt', brand: 'Chobani', category: 'Yogurt', servingLabel: '1 container (150 g)', servingGrams: 150, calories: 110, proteinG: 12, carbsG: 15, fatG: 0, micros: {}, ...over });
 
 test('a picked branded food is kept once, refreshed on re-pick, and searchable offline by brand', async () => {
   const { raw, db } = setup();
@@ -281,5 +287,39 @@ test('an install from before confidence gains the column, keeps its entries unra
     assert.deepEqual([old.foodName, old.calories, old.confidence, old.updatedAt], ['Soup', 150, null, T0]);
     assert.equal((await setEntryConfidence(db, 'old', 'medium', T1))?.confidence, 'medium');
     assert.throws(() => raw.exec("UPDATE food_log_entries SET confidence='certain'"), /CHECK/);
+  } finally { raw.close(); }
+});
+
+test('nutrients are saved per serving, scaled into the log, and stay unknown when not given', async () => {
+  const { raw, db } = setup();
+  try {
+    const food = await insertCustomFood(db, custom('Fortified oats', { micros: { fiberG: 4, vitaminDMcg: 2.5, sodiumMg: 0 } }), null, 'f1', T0);
+    assert.deepEqual(food.micros, { fiberG: 4, vitaminDMcg: 2.5, sodiumMg: 0 });
+    const entry = await logFood(db, { food, quantity: 1.5, meal: 'breakfast', confidence: 'high', day: '2026-12-24', id: 'e1', at: T0, ownerId: null });
+    assert.deepEqual(entry.micros, { fiberG: 6, vitaminDMcg: 3.75, sodiumMg: 0 });
+    assert.equal(raw.prepare('SELECT iron_mg FROM food_log_entries').get()!.iron_mg, null);
+    await assert.rejects(() => insertCustomFood(db, custom('Typo', { micros: { ironMg: -2 } }), null, 'f2', T0), /Iron/);
+    await saveBrandedFood(db, branded(), T0);
+    assert.deepEqual((await saveBrandedFood(db, branded({ micros: { calciumMg: 150 } }), T1)).micros, { calciumMg: 150 }, 're-picking a brand fills in its nutrients');
+  } finally { raw.close(); }
+});
+
+test('an install from before nutrients gains the columns, keeps its log, and gets nutrients for USDA foods', async () => {
+  const raw = new DatabaseSync(':memory:');
+  try {
+    const old = foodSchema.replace(/,\n  fiber_g REAL[^\n]*/g, '');
+    assert.doesNotMatch(old, /fiber_g/);
+    raw.exec(old);
+    raw.exec(`INSERT INTO foods (id,name,search_name,source,fdc_id,serving_label,calories,protein_g,carbs_g,fat_g,created_at,updated_at) VALUES ('${usdaFoodId(1)}','Old','old','usda',1,'100 g',10,1,1,1,'${T0}','${T0}');
+      INSERT INTO food_log_entries (id,food_id,food_name,serving_label,quantity,calories,protein_g,carbs_g,fat_g,meal,logged_on,created_at,updated_at) VALUES ('e1','${usdaFoodId(1)}','Old','100 g',1,10,1,1,1,'lunch','2026-12-24','${T0}','${T0}');
+      INSERT INTO food_catalog_state VALUES ('usda_version','sr-legacy-2018-04')`);
+    const db = adapter(raw);
+    raw.exec(foodSchema);
+    await upgradeFoodSchema(db);
+    await upgradeFoodSchema(db);
+    const [entry] = await listEntries(db, '2026-12-24');
+    assert.deepEqual([entry.calories, entry.micros], [10, {}], 'history is kept and never guessed');
+    assert.equal(await seedUsdaFoods(db, [[1, 'Old', 'Cat', '100 g', 100, 10, 1, 1, 1, [2.5]]]), true, 'the catalog refreshes once');
+    assert.deepEqual((await getFood(db, usdaFoodId(1)))?.micros, { fiberG: 2.5 });
   } finally { raw.close(); }
 });

@@ -6,8 +6,11 @@
 //   node scripts/build-usda-foods.mjs                 # downloads the release to a temp dir
 //   node scripts/build-usda-foods.mjs --source <dir>  # uses an already extracted release
 //
-// Output rows are compact tuples (see FOOD_COLUMNS in src/nutrition/food.ts):
-//   [fdcId, name, category, servingLabel, servingGrams, kcal, protein, carbs, fat]
+// Needs Node 22.18+ (it imports the TypeScript nutrient list directly).
+//
+// Output rows are compact tuples (see UsdaFoodRow in src/nutrition/food.ts):
+//   [fdcId, name, category, servingLabel, servingGrams, kcal, protein, carbs, fat, micros]
+// micros follows MICRONUTRIENTS order in src/nutrition/micros.ts; null means USDA has no value.
 // Nutrients are scaled to the serving, not per 100 g.
 import { execFileSync } from 'node:child_process';
 import { createReadStream, mkdtempSync, writeFileSync } from 'node:fs';
@@ -15,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import { microColumnValues, microsFromFdc } from '../src/nutrition/micros.ts';
 
 const RELEASE_URL = 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip';
 const ENERGY_IDS = [1008, 2047, 2048]; // Energy, then Atwater general/specific factors
@@ -75,11 +79,20 @@ await readCsv(dir, 'food_portion.csv', r => {
 });
 await readCsv(dir, 'food_nutrient.csv', r => {
   if (!foods.has(r.fdc_id)) return;
-  const id = Number(r.nutrient_id); if (![PROTEIN, FAT, CARBS, ...ENERGY_IDS].includes(id)) return;
+  const id = Number(r.nutrient_id); if (r.amount === '' || !Number.isFinite(Number(r.amount))) return;
   const entry = nutrients.get(r.fdc_id) ?? {}; entry[id] = Number(r.amount); nutrients.set(r.fdc_id, entry);
 });
 
 const round = (value, places) => Math.round(value * 10 ** places) / 10 ** places;
+// Three significant digits is finer than the source data and keeps the bundled file small.
+const compact = value => (value === null ? null : value >= 1000 ? Math.round(value) : Number(value.toPrecision(3)));
+/** Trailing unknowns are dropped to save space; readers treat missing and null alike. */
+const microTuple = (n, factor) => {
+  const micros = microsFromFdc(new Map(Object.entries(n).map(([id, amount]) => [Number(id), amount * factor])));
+  const values = microColumnValues(micros).map(compact);
+  while (values.length && values.at(-1) === null) values.pop();
+  return values;
+};
 const rows = [];
 for (const food of foods.values()) {
   const n = nutrients.get(String(food.fdc)); if (!n) continue;
@@ -88,7 +101,7 @@ for (const food of foods.values()) {
   const portion = portions.get(String(food.fdc));
   const grams = portion ? portion.grams : 100; const factor = grams / 100;
   const label = portion ? `${Number.isInteger(portion.amount) ? portion.amount : round(portion.amount, 2)} ${portion.text} (${round(grams, 1)} g)` : '100 g';
-  rows.push([food.fdc, food.name, food.category, label, round(grams, 1), round(energy * factor, 1), round(n[PROTEIN] * factor, 1), round(n[CARBS] * factor, 1), round(n[FAT] * factor, 1)]);
+  rows.push([food.fdc, food.name, food.category, label, round(grams, 1), round(energy * factor, 1), round(n[PROTEIN] * factor, 1), round(n[CARBS] * factor, 1), round(n[FAT] * factor, 1), microTuple(n, factor)]);
 }
 rows.sort((a, b) => a[1].localeCompare(b[1]) || a[0] - b[0]);
 writeFileSync(out, `${JSON.stringify(rows)}\n`);

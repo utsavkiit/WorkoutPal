@@ -1,8 +1,14 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { BrandedFood, brandedDisplayName } from '../nutrition/brandedFoods';
+import { MICRO_COLUMNS, microColumnValues, microsFromColumns, microsFromTuple, scaleMicros } from '../nutrition/micros';
 import { CONFIDENCES, Confidence, Food, FoodLogEntry, FoodSource, Macros, Meal, MEALS, UsdaFoodRow, CustomFoodInput, escapeLike, scaleMacros, searchKey, searchTokens, usdaFoodId, validateCustomFood, isDayKey } from '../nutrition/food';
 
 type DB = Pick<SQLiteDatabase, 'runAsync' | 'getAllAsync' | 'getFirstAsync'>;
+
+const microDdl = MICRO_COLUMNS.map(column => `${column} REAL`).join(', ');
+const microNames = MICRO_COLUMNS.join(',');
+const microMarks = MICRO_COLUMNS.map(() => '?').join(',');
+const microUpdates = MICRO_COLUMNS.map(column => `${column}=excluded.${column}`).join(',');
 
 /** All tables are additive (IF NOT EXISTS) so existing installs upgrade in place. */
 export const foodSchema = `
@@ -11,7 +17,8 @@ CREATE TABLE IF NOT EXISTS foods (
   source TEXT NOT NULL CHECK (source IN ('usda','custom','branded')), fdc_id INTEGER, category TEXT, brand TEXT,
   serving_label TEXT NOT NULL, serving_grams REAL,
   calories REAL NOT NULL, protein_g REAL NOT NULL, carbs_g REAL NOT NULL, fat_g REAL NOT NULL,
-  archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  ${microDdl}
 );
 CREATE INDEX IF NOT EXISTS foods_search ON foods(search_name);
 CREATE INDEX IF NOT EXISTS foods_source ON foods(source, archived);
@@ -21,7 +28,8 @@ CREATE TABLE IF NOT EXISTS food_log_entries (
   calories REAL NOT NULL, protein_g REAL NOT NULL, carbs_g REAL NOT NULL, fat_g REAL NOT NULL,
   meal TEXT NOT NULL CHECK (meal IN ('breakfast','lunch','dinner','snack')), logged_on TEXT NOT NULL,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
-  confidence TEXT CHECK (confidence IN ('high','medium','low'))
+  confidence TEXT CHECK (confidence IN ('high','medium','low')),
+  ${microDdl}
 );
 CREATE INDEX IF NOT EXISTS food_log_day ON food_log_entries(logged_on, created_at);
 CREATE INDEX IF NOT EXISTS food_log_food ON food_log_entries(food_id, created_at);
@@ -32,17 +40,22 @@ CREATE TABLE IF NOT EXISTS food_catalog_state (key TEXT PRIMARY KEY, value TEXT 
 export async function upgradeFoodSchema(db: DB): Promise<void> {
   const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(food_log_entries)');
   if (!columns.some(column => column.name === 'confidence')) await db.runAsync("ALTER TABLE food_log_entries ADD COLUMN confidence TEXT CHECK (confidence IN ('high','medium','low'))");
+  for (const table of ['foods', 'food_log_entries']) {
+    const existing = new Set((await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`)).map(column => column.name));
+    for (const column of MICRO_COLUMNS) if (!existing.has(column)) await db.runAsync(`ALTER TABLE ${table} ADD COLUMN ${column} REAL`);
+  }
 }
 
-export const USDA_CATALOG_VERSION = 'sr-legacy-2018-04';
+/** Bump when the bundled rows change, so existing installs refresh theirs. */
+export const USDA_CATALOG_VERSION = 'sr-legacy-2018-04-micros';
 const SEED_CHUNK = 60;
 const SEED_EPOCH = '2018-04-01T00:00:00.000Z';
 
 type FoodRow = { id: string; owner_id: string | null; name: string; source: FoodSource; fdc_id: number | null; category: string | null; brand: string | null; serving_label: string; serving_grams: number | null; calories: number; protein_g: number; carbs_g: number; fat_g: number; archived: number; created_at: string; updated_at: string };
 type EntryRow = { id: string; owner_id: string | null; food_id: string; food_name: string; serving_label: string; serving_grams: number | null; quantity: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; meal: Meal; confidence: Confidence | null; logged_on: string; created_at: string; updated_at: string; deleted_at: string | null };
 
-const toFood = (r: FoodRow): Food => ({ id: r.id, ownerId: r.owner_id, name: r.name, source: r.source, fdcId: r.fdc_id, category: r.category, brand: r.brand, servingLabel: r.serving_label, servingGrams: r.serving_grams, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, archived: !!r.archived, createdAt: r.created_at, updatedAt: r.updated_at });
-const toEntry = (r: EntryRow): FoodLogEntry => ({ id: r.id, ownerId: r.owner_id, foodId: r.food_id, foodName: r.food_name, servingLabel: r.serving_label, servingGrams: r.serving_grams, quantity: r.quantity, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, meal: r.meal, confidence: r.confidence, loggedOn: r.logged_on, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at });
+const toFood = (r: FoodRow): Food => ({ id: r.id, ownerId: r.owner_id, name: r.name, source: r.source, fdcId: r.fdc_id, category: r.category, brand: r.brand, servingLabel: r.serving_label, servingGrams: r.serving_grams, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, micros: microsFromColumns(r), archived: !!r.archived, createdAt: r.created_at, updatedAt: r.updated_at });
+const toEntry = (r: EntryRow): FoodLogEntry => ({ id: r.id, ownerId: r.owner_id, foodId: r.food_id, foodName: r.food_name, servingLabel: r.serving_label, servingGrams: r.serving_grams, quantity: r.quantity, calories: r.calories, proteinG: r.protein_g, carbsG: r.carbs_g, fatG: r.fat_g, micros: microsFromColumns(r), meal: r.meal, confidence: r.confidence, loggedOn: r.logged_on, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at });
 
 /**
  * Inserts the bundled USDA catalog once per catalog version. Re-running with the
@@ -55,12 +68,12 @@ export async function seedUsdaFoods(db: DB, rows: readonly UsdaFoodRow[], versio
   for (let start = 0; start < rows.length; start += SEED_CHUNK) {
     const chunk = rows.slice(start, start + SEED_CHUNK);
     const params: (string | number | null)[] = [];
-    for (const [fdcId, name, category, servingLabel, servingGrams, calories, proteinG, carbsG, fatG] of chunk) {
-      params.push(usdaFoodId(fdcId), name, searchKey(name), fdcId, category, servingLabel, servingGrams, calories, proteinG, carbsG, fatG, SEED_EPOCH, SEED_EPOCH);
+    for (const [fdcId, name, category, servingLabel, servingGrams, calories, proteinG, carbsG, fatG, micros] of chunk) {
+      params.push(usdaFoodId(fdcId), name, searchKey(name), fdcId, category, servingLabel, servingGrams, calories, proteinG, carbsG, fatG, SEED_EPOCH, SEED_EPOCH, ...microColumnValues(microsFromTuple(micros ?? [])));
     }
     await db.runAsync(
-      `INSERT INTO foods (id,name,search_name,source,fdc_id,category,serving_label,serving_grams,calories,protein_g,carbs_g,fat_g,archived,created_at,updated_at) VALUES ${chunk.map(() => "(?,?,?,'usda',?,?,?,?,?,?,?,?,0,?,?)").join(',')}
-       ON CONFLICT(id) DO UPDATE SET name=excluded.name,search_name=excluded.search_name,category=excluded.category,serving_label=excluded.serving_label,serving_grams=excluded.serving_grams,calories=excluded.calories,protein_g=excluded.protein_g,carbs_g=excluded.carbs_g,fat_g=excluded.fat_g WHERE foods.source='usda'`,
+      `INSERT INTO foods (id,name,search_name,source,fdc_id,category,serving_label,serving_grams,calories,protein_g,carbs_g,fat_g,archived,created_at,updated_at,${microNames}) VALUES ${chunk.map(() => `(?,?,?,'usda',?,?,?,?,?,?,?,?,0,?,?,${microMarks})`).join(',')}
+       ON CONFLICT(id) DO UPDATE SET name=excluded.name,search_name=excluded.search_name,category=excluded.category,serving_label=excluded.serving_label,serving_grams=excluded.serving_grams,calories=excluded.calories,protein_g=excluded.protein_g,carbs_g=excluded.carbs_g,fat_g=excluded.fat_g,${microUpdates} WHERE foods.source='usda'`,
       ...params,
     );
   }
@@ -111,8 +124,8 @@ export async function insertCustomFood(db: DB, input: CustomFoodInput, ownerId: 
   const duplicate = await db.getFirstAsync<{ id: string }>("SELECT id FROM foods WHERE source='custom' AND archived=0 AND search_name=? AND serving_label=?", searchKey(v.name), v.servingLabel);
   if (duplicate) throw new Error('You already have a food with this name and serving.');
   await db.runAsync(
-    "INSERT INTO foods (id,owner_id,name,search_name,source,fdc_id,category,serving_label,serving_grams,calories,protein_g,carbs_g,fat_g,archived,created_at,updated_at) VALUES (?,?,?,?,'custom',NULL,NULL,?,?,?,?,?,?,0,?,?)",
-    id, ownerId, v.name, searchKey(v.name), v.servingLabel, v.servingGrams, v.calories, v.proteinG, v.carbsG, v.fatG, at, at,
+    `INSERT INTO foods (id,owner_id,name,search_name,source,fdc_id,category,serving_label,serving_grams,calories,protein_g,carbs_g,fat_g,archived,created_at,updated_at,${microNames}) VALUES (?,?,?,?,'custom',NULL,NULL,?,?,?,?,?,?,0,?,?,${microMarks})`,
+    id, ownerId, v.name, searchKey(v.name), v.servingLabel, v.servingGrams, v.calories, v.proteinG, v.carbsG, v.fatG, at, at, ...microColumnValues(v.micros),
   );
   return (await getFood(db, id))!;
 }
@@ -121,9 +134,9 @@ export async function insertCustomFood(db: DB, input: CustomFoodInput, ownerId: 
 export async function saveBrandedFood(db: DB, food: BrandedFood, at: string): Promise<Food> {
   const id = usdaFoodId(food.fdcId);
   await db.runAsync(
-    `INSERT INTO foods (id,owner_id,name,search_name,source,fdc_id,category,brand,serving_label,serving_grams,calories,protein_g,carbs_g,fat_g,archived,created_at,updated_at) VALUES (?,NULL,?,?,'branded',?,?,?,?,?,?,?,?,?,0,?,?)
-     ON CONFLICT(id) DO UPDATE SET name=excluded.name,search_name=excluded.search_name,category=excluded.category,brand=excluded.brand,serving_label=excluded.serving_label,serving_grams=excluded.serving_grams,calories=excluded.calories,protein_g=excluded.protein_g,carbs_g=excluded.carbs_g,fat_g=excluded.fat_g,updated_at=excluded.updated_at WHERE foods.source='branded'`,
-    id, food.name, searchKey(`${food.brand ?? ''} ${food.name}`), food.fdcId, food.category, food.brand, food.servingLabel, food.servingGrams, food.calories, food.proteinG, food.carbsG, food.fatG, at, at,
+    `INSERT INTO foods (id,owner_id,name,search_name,source,fdc_id,category,brand,serving_label,serving_grams,calories,protein_g,carbs_g,fat_g,archived,created_at,updated_at,${microNames}) VALUES (?,NULL,?,?,'branded',?,?,?,?,?,?,?,?,?,0,?,?,${microMarks})
+     ON CONFLICT(id) DO UPDATE SET name=excluded.name,search_name=excluded.search_name,category=excluded.category,brand=excluded.brand,serving_label=excluded.serving_label,serving_grams=excluded.serving_grams,calories=excluded.calories,protein_g=excluded.protein_g,carbs_g=excluded.carbs_g,fat_g=excluded.fat_g,updated_at=excluded.updated_at,${microUpdates} WHERE foods.source='branded'`,
+    id, food.name, searchKey(`${food.brand ?? ''} ${food.name}`), food.fdcId, food.category, food.brand, food.servingLabel, food.servingGrams, food.calories, food.proteinG, food.carbsG, food.fatG, at, at, ...microColumnValues(food.micros),
   );
   return (await getFood(db, id))!;
 }
@@ -147,8 +160,8 @@ export async function logFood(db: DB, input: LogFoodInput): Promise<FoodLogEntry
   if (!isDayKey(day)) throw new Error('Invalid date.');
   const macros: Macros = scaleMacros(food, quantity);
   await db.runAsync(
-    'INSERT INTO food_log_entries (id,owner_id,food_id,food_name,serving_label,serving_grams,quantity,calories,protein_g,carbs_g,fat_g,meal,confidence,logged_on,created_at,updated_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)',
-    id, ownerId, food.id, brandedDisplayName(food), food.servingLabel, food.servingGrams, quantity, macros.calories, macros.proteinG, macros.carbsG, macros.fatG, meal, confidence, day, at, at,
+    `INSERT INTO food_log_entries (id,owner_id,food_id,food_name,serving_label,serving_grams,quantity,calories,protein_g,carbs_g,fat_g,meal,confidence,logged_on,created_at,updated_at,deleted_at,${microNames}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,${microMarks})`,
+    id, ownerId, food.id, brandedDisplayName(food), food.servingLabel, food.servingGrams, quantity, macros.calories, macros.proteinG, macros.carbsG, macros.fatG, meal, confidence, day, at, at, ...microColumnValues(scaleMicros(food.micros, quantity)),
   );
   return (await getEntry(db, id))!;
 }

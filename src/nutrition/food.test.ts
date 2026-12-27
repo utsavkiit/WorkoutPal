@@ -46,7 +46,7 @@ test('formatters trim noise', () => {
 test('validateCustomFood trims, normalizes and enforces bounds', () => {
   const ok = validateCustomFood({ name: '  Protein   bar ', servingLabel: ' 1 bar ', servingGrams: 60, calories: 210.04, proteinG: 20, carbsG: 22, fatG: 7 });
   assert.equal(ok.ok, true);
-  if (ok.ok) assert.deepEqual(ok.value, { name: 'Protein bar', servingLabel: '1 bar', servingGrams: 60, calories: 210, proteinG: 20, carbsG: 22, fatG: 7 });
+  if (ok.ok) assert.deepEqual(ok.value, { name: 'Protein bar', servingLabel: '1 bar', servingGrams: 60, calories: 210, proteinG: 20, carbsG: 22, fatG: 7, micros: {} });
   const noWeight = validateCustomFood({ name: 'Soup', servingLabel: '1 bowl', calories: 0, proteinG: 0, carbsG: 0, fatG: 0 });
   assert.equal(noWeight.ok, true, 'zero-calorie foods and a missing weight are allowed');
   if (noWeight.ok) assert.equal(noWeight.value.servingGrams, null);

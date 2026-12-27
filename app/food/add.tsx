@@ -5,12 +5,14 @@ import { Text, TextInput } from '../../src/components/Text';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfidenceIcon } from '../../src/components/ConfidenceIcon';
+import { Micronutrients } from '../../src/components/Micronutrients';
 import { Card, PrimaryButton, Screen } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
 import { archiveFood, createCustomFood, ensureFoodCatalog, keepBrandedFood, listRecentFoods, logFoodEntry, searchFoodCatalog } from '../../src/data/database';
 import { BrandedFood, normalizeBrandQuery } from '../../src/nutrition/brandedFoods';
 import { searchBrandedFoods } from '../../src/services/foodBrands';
-import { CONFIDENCES, CONFIDENCE_HINTS, CONFIDENCE_LABELS, Confidence, Food, MEALS, MEAL_LABELS, Meal, QuantityUnit, formatKcal, formatMacro, isDayKey, localDayKey, parseNumberField, quantityToServings, scaleMacros, usdaFoodId } from '../../src/nutrition/food';
+import { CONFIDENCES, CONFIDENCE_HINTS, CONFIDENCE_LABELS, Confidence, Food, MEALS, MEAL_LABELS, Meal, QuantityUnit, formatKcal, formatMacro, isDayKey, localDayKey, parseNumberField, parseOptionalField, quantityToServings, scaleMacros, usdaFoodId } from '../../src/nutrition/food';
+import { MICRONUTRIENTS, MICRO_GROUP_LABELS, MicroGroup, MicroKey, Micros, scaleMicros, totalMicros } from '../../src/nutrition/micros';
 import { useTheme } from '../../src/theme';
 
 type Mode = 'search' | 'log' | 'create';
@@ -61,9 +63,11 @@ export default function AddFood() {
   const pickBranded = async (item: BrandedFood) => { try { pick(await keepBrandedFood(item)); } catch (error) { Alert.alert('Could not open food', error instanceof Error ? error.message : String(error)); } };
   const showRecents = !query.trim() && scope === 'all';
   // Foods already on the phone come first; the online list only adds what is not saved yet.
-  const local = (showRecents ? recents : results).map(item => ({ id: item.id, item, source: item.source, open: () => pick(item) }));
+  const fresh = new Map(online.state === 'done' && scope === 'branded' ? online.foods.map(item => [usdaFoodId(item.fdcId), item] as const) : []);
+  // A saved brand that is also in the online results is refreshed when picked, which fills in nutrients it was saved without.
+  const local = (showRecents ? recents : results).map(item => ({ id: item.id, item, source: item.source, open: () => { const newer = fresh.get(item.id); if (newer) void pickBranded(newer); else pick(item); } }));
   const saved = new Set(local.map(row => row.id));
-  const found = online.state === 'done' && scope === 'branded' ? online.foods.map(item => ({ id: usdaFoodId(item.fdcId), item, source: 'branded' as const, open: () => { void pickBranded(item); } })).filter(row => !saved.has(row.id)) : [];
+  const found = [...fresh].filter(([id]) => !saved.has(id)).map(([id, item]) => ({ id, item, source: 'branded' as const, open: () => { void pickBranded(item); } }));
   const list = [...local, ...found];
   const emptyText = showRecents ? 'Search thousands of USDA foods, or create your own below.'
     : scope === 'branded' ? (brandQuery ? 'No matching brands. You can create it below.' : 'Type a brand or product, for example "Chobani vanilla". Brands you pick are saved on this phone.')
@@ -112,6 +116,7 @@ function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: 
   const [confidence, setConfidence] = useState<Confidence>('high');
   const servings = quantityToServings(raw, unit, food.servingGrams);
   const preview = useMemo(() => (servings === null ? null : scaleMacros(food, servings)), [food, servings]);
+  const micros = useMemo(() => totalMicros(servings === null ? [] : [{ micros: scaleMicros(food.micros, servings) }]), [food, servings]);
   const switchUnit = (next: QuantityUnit) => {
     if (next === unit) return;
     const current = quantityToServings(raw, unit, food.servingGrams);
@@ -136,6 +141,7 @@ function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: 
       <Text testID="log-food-calories" style={[styles.kcal, { color: t.text, fontSize: 28 }]}>{preview ? formatKcal(preview.calories) : '–'}<Text style={[styles.sub, { color: t.secondary }]}> kcal</Text></Text>
       <Text style={[styles.sub, { color: t.secondary, marginTop: 4 }]}>{preview ? `Protein ${formatMacro(preview.proteinG)} g · Carbs ${formatMacro(preview.carbsG)} g · Fat ${formatMacro(preview.fatG)} g` : 'Nutrition appears once the amount is valid.'}</Text>
     </Card>
+    {servings !== null && <Micronutrients idPrefix="log-food-micros" totals={micros} />}
     {food.source === 'custom' && <PrimaryButton testID="delete-custom-food" kind="danger" title="Delete this food" onPress={confirmRemove} />}
   </ScrollView>
   <View style={styles.footer}>
@@ -146,13 +152,16 @@ function LogPanel({ food, meal, setMeal, saving, onLog, onRemoveFood }: { food: 
 function CreateForm({ initialName, onCreated }: { initialName: string; onCreated: (food: Food) => void }) {
   const t = useTheme();
   const [form, setForm] = useState({ name: initialName.trim(), serving: '1 serving', grams: '', calories: '', protein: '', carbs: '', fat: '' });
+  const [micros, setMicros] = useState<Partial<Record<MicroKey, string>>>({}); const [showMicros, setShowMicros] = useState(false);
   const [error, setError] = useState<string | null>(null); const [saving, setSaving] = useState(false);
   const set = (key: keyof typeof form) => (value: string) => { setError(null); setForm(current => ({ ...current, [key]: value })); };
   const save = async () => {
     setSaving(true); setError(null);
     try {
       const grams = form.grams.trim() === '' ? null : parseNumberField(form.grams);
-      onCreated(await createCustomFood({ name: form.name, servingLabel: form.serving, servingGrams: grams, calories: parseNumberField(form.calories), proteinG: parseNumberField(form.protein), carbsG: parseNumberField(form.carbs), fatG: parseNumberField(form.fat) }));
+      const typed: Micros = {};
+      for (const { key } of MICRONUTRIENTS) { const value = parseOptionalField(micros[key] ?? ''); if (value !== undefined) typed[key] = value; }
+      onCreated(await createCustomFood({ name: form.name, servingLabel: form.serving, servingGrams: grams, calories: parseNumberField(form.calories), proteinG: parseNumberField(form.protein), carbsG: parseNumberField(form.carbs), fatG: parseNumberField(form.fat), micros: typed }));
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setSaving(false); }
   };
   const field = (label: string, key: keyof typeof form, testID: string, opts: { numeric?: boolean; placeholder?: string } = {}) => <View style={{ flex: 1 }}>
@@ -166,6 +175,20 @@ function CreateForm({ initialName, onCreated }: { initialName: string; onCreated
     <Text style={[styles.section, { color: t.secondary }]}>NUTRITION PER SERVING</Text>
     {field('CALORIES', 'calories', 'custom-food-calories', { numeric: true, placeholder: '0' })}
     <View style={styles.chips}>{field('PROTEIN (G)', 'protein', 'custom-food-protein', { numeric: true, placeholder: '0' })}{field('CARBS (G)', 'carbs', 'custom-food-carbs', { numeric: true, placeholder: '0' })}{field('FAT (G)', 'fat', 'custom-food-fat', { numeric: true, placeholder: '0' })}</View>
+    <Pressable testID="custom-food-micros-toggle" accessibilityRole="button" accessibilityLabel="Vitamins and minerals, optional" accessibilityState={{ expanded: showMicros }} onPress={() => setShowMicros(value => !value)} style={styles.toggle}>
+      <Text style={{ color: t.text, flex: 1, fontSize: 16, fontWeight: '700' }}>Vitamins and minerals (optional)</Text>
+      <Ionicons name={showMicros ? 'chevron-up' : 'chevron-down'} size={22} color={t.secondary} />
+    </Pressable>
+    {showMicros && <>
+      <Text style={[styles.sub, { color: t.secondary }]}>Leave a field empty if the label does not list it. Empty means unknown, not zero.</Text>
+      {(Object.keys(MICRO_GROUP_LABELS) as MicroGroup[]).map(group => <View key={group} style={{ gap: 10 }}>
+        <Text style={[styles.section, { color: t.secondary }]}>{MICRO_GROUP_LABELS[group].toUpperCase()}</Text>
+        {MICRONUTRIENTS.filter(nutrient => nutrient.group === group).map(({ key, label, unit }) => <View key={key} style={styles.microField}>
+          <Text style={{ color: t.text, flex: 1, fontSize: 16 }}>{label} ({unit})</Text>
+          <TextInput testID={`custom-food-${key}`} accessibilityLabel={`${label} in ${unit}`} value={micros[key] ?? ''} onChangeText={value => { setError(null); setMicros(current => ({ ...current, [key]: value })); }} keyboardType="decimal-pad" style={[styles.input, { width: 120, textAlign: 'right', color: t.text, backgroundColor: t.input }]} />
+        </View>)}
+      </View>)}
+    </>}
   </ScrollView>
   <View style={styles.footer}>
     {error && <Text testID="custom-food-error" style={{ color: t.danger }}>{error}</Text>}
@@ -191,6 +214,8 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, fontWeight: '800', letterSpacing: 1, marginBottom: 6, marginTop: 4 },
   hint: { fontSize: 15, lineHeight: 21, textAlign: 'center', padding: 24 },
   center: { alignItems: 'center', justifyContent: 'center', padding: 30, gap: 12 },
+  toggle: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  microField: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   form: { padding: 20, paddingBottom: 40, gap: 12 },
   /** Pinned below the form so the action stays above the keyboard. */
   footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, gap: 8 },

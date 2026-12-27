@@ -1,13 +1,14 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { searchKey } from '../nutrition/food';
+import { MICRO_COLUMNS } from '../nutrition/micros';
 
 type DB = Pick<SQLiteDatabase, 'runAsync' | 'getAllAsync' | 'getFirstAsync'>;
 export type FoodSyncEntity = 'food' | 'food_log_entry';
 export const foodSyncTable = (entity: FoodSyncEntity) => entity === 'food' ? 'foods' : 'food_log_entries';
 export type FoodSyncRow = Record<string, string | number | boolean | null> & { id: string; owner_id: string | null; updated_at: string };
-const foodColumns = ['id','owner_id','name','source','fdc_id','category','brand','serving_label','serving_grams','calories','protein_g','carbs_g','fat_g','archived','created_at','updated_at'];
-const entryColumns = ['id','owner_id','food_id','food_name','serving_label','serving_grams','quantity','calories','protein_g','carbs_g','fat_g','meal','confidence','logged_on','created_at','updated_at','deleted_at'];
+const foodColumns = ['id','owner_id','name','source','fdc_id','category','brand','serving_label','serving_grams','calories','protein_g','carbs_g','fat_g','archived','created_at','updated_at',...MICRO_COLUMNS];
+const entryColumns = ['id','owner_id','food_id','food_name','serving_label','serving_grams','quantity','calories','protein_g','carbs_g','fat_g','meal','confidence','logged_on','created_at','updated_at','deleted_at',...MICRO_COLUMNS];
 export async function foodSyncSnapshot(db: DB, entity: FoodSyncEntity, id: string): Promise<FoodSyncRow | null> {
   const columns = entity === 'food' ? foodColumns : entryColumns;
   const row = await db.getFirstAsync<FoodSyncRow>(`SELECT ${columns.join(',')} FROM ${foodSyncTable(entity)} WHERE id=?`, id);
@@ -24,7 +25,8 @@ export async function mergeFoodSyncRow(db: DB, entity: FoodSyncEntity, row: Food
   if (local && (local.owner_id !== ownerId || Date.parse(local.updated_at) > Date.parse(row.updated_at))) return;
   // A mutation made during a network request must remain intact until it is pushed.
   if (await db.getFirstAsync('SELECT id FROM outbox WHERE entity=? AND entity_id=?', entity, row.id)) return;
-  const columns = [...(entity === 'food' ? foodColumns : entryColumns)];
+  // A remote row without a nutrient column (a server not migrated yet) must not erase the local value.
+  const columns = (entity === 'food' ? foodColumns : entryColumns).filter(column => !MICRO_COLUMNS.includes(column) || column in row);
   const normalized: FoodSyncRow = { ...row, ...(entity === 'food_log_entry' ? { confidence: row.confidence ?? null } : {}), created_at: new Date(String(row.created_at)).toISOString(), updated_at: new Date(row.updated_at).toISOString() };
   if (entity === 'food') { columns.push('search_name'); normalized.search_name = searchKey(String(row.name)); normalized.archived = row.archived ? 1 : 0; }
   if (entity === 'food_log_entry' && row.deleted_at) normalized.deleted_at = new Date(String(row.deleted_at)).toISOString();

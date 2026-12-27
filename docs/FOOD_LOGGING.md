@@ -10,11 +10,23 @@ The **Food** tab replaced the Coach tab. Coach reviews and recommendations open 
 - Every log has a calorie confidence: **High** (labelled or weighed), **Medium** (restaurant) or **Low** (a friend's place). It belongs to the log, not the food, because the same dish can be weighed at home or guessed at when eating out. High is preselected. Each logged food shows signal bars with the level; tap them to change it.
 - Entries logged before confidence existed have `confidence = null` and show "Rate confidence". Analysis must treat null as unknown, not as high.
 - Calories are shown as whole numbers; macros keep one decimal.
+- A collapsed **Vitamins and minerals** card shows the nutrients below for the day, and for the amount being logged. Custom foods can have them typed in, all optional.
+
+## Vitamins, minerals and more
+
+`src/nutrition/micros.ts` is the single list of nutrients, units, columns and FDA Daily Values: fiber, omega-3, saturated fat, cholesterol, total and added sugar, sodium, potassium, calcium, magnesium, iron, zinc, selenium, folate, and vitamins A, C, D, E, K, B6 and B12.
+
+- Each is a nullable column on `foods` (per serving) and `food_log_entries` (for the amount logged). **Null means unknown, never zero.** Analysis must not count null as 0.
+- Day totals add up what is known and say "From 2 of 5 foods" when some foods lack a value.
+- Omega-3 is ALA + EPA + DPA + DHA. SR Legacy often has only total 18:3, which is then used for ALA. There is no Daily Value for omega-3 or total sugar.
+- Vitamin A is mcg RAE and folate is mcg DFE (total folate where USDA has no DFE). Brand records that give vitamin A only in IU are left unknown, because the conversion depends on the source.
+- Entries logged before this existed keep null nutrients; they are not back-filled. A brand saved earlier gains its nutrients when it is picked again from an online search.
+- To add a nutrient: add it to `MICRONUTRIENTS` (the bundled catalog follows its order), add the Supabase columns, regenerate `usdaFoods.json` and bump `USDA_CATALOG_VERSION`.
 
 ## USDA catalog
 
 - Source: USDA FoodData Central **SR Legacy** (public domain / CC0), about 7,300 foods after dropping baby foods, Alaska Native foods and commodity entries.
-- `scripts/build-usda-foods.mjs` regenerates `src/data/usdaFoods.json` (`node scripts/build-usda-foods.mjs`, or `--source <extracted dir>`). Rows are `[fdcId, name, category, servingLabel, servingGrams, kcal, protein, carbs, fat]` already scaled to the serving; the serving is USDA's first household portion, otherwise 100 g.
+- `scripts/build-usda-foods.mjs` regenerates `src/data/usdaFoods.json` (`node scripts/build-usda-foods.mjs`, or `--source <extracted dir>`). Rows are `[fdcId, name, category, servingLabel, servingGrams, kcal, protein, carbs, fat, micros]` already scaled to the serving; the serving is USDA's first household portion, otherwise 100 g.
 - The catalog is bundled, so food search works offline. It is seeded lazily the first time the add screen opens (`ensureFoodCatalog`), never at app launch, and only once per `USDA_CATALOG_VERSION`. A new version refreshes USDA rows and never touches custom or branded foods.
 
 ## US brands

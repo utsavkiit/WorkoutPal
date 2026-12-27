@@ -1,5 +1,7 @@
 // Turns USDA FoodData Central "Branded" search results into foods the app can log.
-// Shared by the food-brands Edge Function (Deno) and the app, so keep it free of imports.
+// Shared by the food-brands Edge Function (Deno) and the app, so import only files that are
+// themselves free of dependencies, with the .ts extension Deno needs.
+import { Micros, cleanMicros, microsFromFdc, scaleMicros } from './micros.ts';
 
 export interface BrandedFood {
   fdcId: number;
@@ -14,6 +16,8 @@ export interface BrandedFood {
   proteinG: number;
   carbsG: number;
   fatG: number;
+  /** Label nutrients beyond the macros; brands usually report only some. */
+  micros: Micros;
 }
 
 export const MIN_BRAND_QUERY = 3;
@@ -77,6 +81,7 @@ export function toBrandedFood(raw: unknown): (BrandedFood & { gtin: string; publ
     servingLabel: household && fold(household) !== fold(measure) ? `${household} (${measure})` : measure,
     servingGrams: byVolume ? null : amount,
     calories: round1(calories * factor), proteinG: round1((protein ?? 0) * factor), carbsG: round1((carbs ?? 0) * factor), fatG: round1((fat ?? 0) * factor),
+    micros: scaleMicros(microsFromFdc(per100), factor),
     gtin: text(item.gtinUpc, 20).replace(/^0+/, ''),
     published: text(item.publishedDate, 20),
   };
@@ -117,5 +122,7 @@ export function validateBrandedFoods(data: unknown): BrandedFood[] {
     && typeof food.name === 'string' && !!food.name && typeof food.servingLabel === 'string' && !!food.servingLabel
     && (food.brand === null || typeof food.brand === 'string') && (food.category === null || typeof food.category === 'string')
     && (food.servingGrams === null || (isAmount(food.servingGrams) && food.servingGrams > 0))
-    && [food.calories, food.proteinG, food.carbsG, food.fatG].every(isAmount));
+    && [food.calories, food.proteinG, food.carbsG, food.fatG].every(isAmount))
+    // An older Edge Function sends no micros; the food is still loggable.
+    .map(food => ({ ...food, micros: cleanMicros(food.micros) }));
 }
