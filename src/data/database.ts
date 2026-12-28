@@ -60,6 +60,7 @@ import {
   saveBrandedFood,
   FoodSearchOptions,
 } from './foodStore';
+import { ExerciseSession } from '../training/recommendation';
 import { UserGoalRow, attachGoalOwner, goalSchema, goalsForDay, mergeUserGoal, saveGoals } from './goalStore';
 import { NutritionGoals, NutritionGoalsInput } from '../nutrition/goals';
 import { BrandedFood } from '../nutrition/brandedFoods';
@@ -490,6 +491,32 @@ export async function listHistory() { const db = await database(); const rows = 
 // Home only previews a few workouts; hydrate just those rows instead of the
 // entire history.
 export async function listRecentHistory(limit = 3) { const db = await database(); const rows = await db.getAllAsync<SessionRow>("SELECT * FROM workout_sessions WHERE status='completed' ORDER BY ended_at DESC LIMIT ?", Math.max(1, limit)); return hydrateSessions(rows); }
+
+/** Completed sets per exercise from finished workouts, newest workout first: the
+ * source of recommended reps and weights and of each exercise's progress chart. */
+export async function listExerciseHistory(exerciseIds: string[]): Promise<Record<string, ExerciseSession[]>> {
+  const history: Record<string, ExerciseSession[]> = {};
+  const ids = [...new Set(exerciseIds)];
+  if (!ids.length) return history;
+  const db = await database();
+  for (const batch of chunk(ids)) {
+    const rows = await db.getAllAsync<{ exercise_id: string; session_id: string; ended_at: string; set_number: number; weight: number | null; reps: number; unit: WeightUnit }>(`
+      SELECT we.exercise_id, sess.id AS session_id, sess.ended_at, ws.set_number, ws.weight, ws.reps, ws.unit
+      FROM workout_sets ws
+      JOIN workout_exercises we ON we.id=ws.workout_exercise_id
+      JOIN workout_sessions sess ON sess.id=we.session_id
+      WHERE we.exercise_id IN (${batch.map(() => '?').join(',')})
+        AND ws.completed_at IS NOT NULL AND ws.reps IS NOT NULL AND sess.status='completed' AND sess.ended_at IS NOT NULL
+      ORDER BY sess.ended_at DESC, sess.id DESC, we.sort_order, ws.set_number
+    `, ...batch);
+    for (const row of rows) {
+      const sessions = (history[row.exercise_id] ??= []);
+      if (sessions[sessions.length - 1]?.sessionId !== row.session_id) sessions.push({ sessionId: row.session_id, endedAt: row.ended_at, sets: [] });
+      sessions[sessions.length - 1].sets.push({ setNumber: row.set_number, weight: row.weight, reps: row.reps, unit: row.unit });
+    }
+  }
+  return history;
+}
 
 export async function addExerciseToWorkout(sessionId: string, exerciseId: string) {
   const db = await database(); const exerciseRow = await db.getFirstAsync<ExerciseRow>('SELECT * FROM exercises WHERE id=?', exerciseId); if (!exerciseRow) return;

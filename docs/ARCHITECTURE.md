@@ -197,6 +197,21 @@ or pull-to-refresh. Feed failures, lack of sign-in, and an empty feed never bloc
 training. A brand-new user sees the Start action plus one onboarding panel rather
 than several stacked empty cards.
 
+## Workout logging
+
+`/workout` fills each open set with a recommended weight and rep count and shows
+the range below each box. Plans store exercises and set counts only, so
+`src/training/recommendation.ts` works both out on the phone from the completed
+sets of the last three finished workouts with that exercise
+(`listExerciseHistory`). Reps use the band the user usually trains in (1–3, 4–6,
+7–9, 10–12, 13–15, 16–20). When every set at a weight reached the top of the band,
+the next workout is one step heavier at the bottom of it; below the band, the
+weight stays and the range offers a step down. Without history there is a rep
+range of 8–12 and no weight. Recommendations are display defaults: nothing is
+stored or synced until the user changes a value or completes the set, and a
+failed history read leaves logging usable. Each exercise's Progress link charts
+its best set in the last six workouts from the same history.
+
 ## Theme
 
 `src/theme.ts` holds the light and dark colours. Colour is reserved for data:
