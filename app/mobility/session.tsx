@@ -7,7 +7,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { MovePicture } from '../../src/components/MovePicture';
 import { MoveResults } from '../../src/components/MoveResults';
 import { Text, TextInput } from '../../src/components/Text';
-import { Card, Loading, PrimaryButton, Screen } from '../../src/components/ui';
+import { Card, FullScreen, Loading, PrimaryButton } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
 import { discardMobilityRun, finishMobilityRun, getMobilityRun, saveMobilityRun } from '../../src/data/database';
 import { findMove } from '../../src/mobility/catalog';
@@ -85,7 +85,7 @@ function Player({ run, onChange, onLeave, onDiscard }: { run: MobilityRun; onCha
   const side = step.side ? `${step.side === 'left' ? 'Left' : 'Right'} side · ` : '';
   const upcoming = !next ? 'Last one' : next.move !== step.move ? `Next: ${findMove(run.moves[next.move].moveId)?.name}` : next.side && next.side !== step.side ? `Next: ${next.side} side` : `Next: set ${next.set}`;
   const total = phase === 'hold' ? (hold ?? 0) * 1000 : PREPARE_SECONDS * 1000;
-  return <Screen>
+  return <FullScreen>
     <View style={styles.top}>
       <Pressable testID="close-mobility" accessibilityRole="button" accessibilityLabel="Leave session" hitSlop={8} onPress={close} style={styles.close}><Ionicons name="close" size={30} color={t.text} /></Pressable>
       <Text style={[styles.count, { color: t.text }]}>{step.move + 1} of {run.moves.length}</Text><View style={styles.close} />
@@ -110,13 +110,13 @@ function Player({ run, onChange, onLeave, onDiscard }: { run: MobilityRun; onCha
         : <PrimaryButton testID="mobility-pause" title={paused ? 'Continue' : 'Pause'} onPress={() => setPaused(!paused)} />}</View>
       <View style={styles.action}><PrimaryButton testID="mobility-skip" kind="secondary" title="Skip" onPress={() => moveOn('skipped')} /></View>
     </View>
-  </Screen>;
+  </FullScreen>;
 }
 
 function Summary({ run, onSave, onDiscard }: { run: MobilityRun; onSave: (note: string) => Promise<void>; onDiscard: () => void }) {
   const t = useTheme(); const [note, setNote] = useState(''); const [saving, setSaving] = useState(false);
   const save = async () => { setSaving(true); await onSave(note); setSaving(false); };
-  return <Screen><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <FullScreen><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView testID="mobility-summary" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.summary}>
       <View style={styles.center}>
         <Text accessibilityRole="header" style={[styles.title, { color: t.text }]}>{run.name}</Text>
@@ -131,7 +131,7 @@ function Summary({ run, onSave, onDiscard }: { run: MobilityRun; onSave: (note: 
       <PrimaryButton testID="save-mobility" title={saving ? 'Saving…' : 'Save session'} disabled={saving || !run.completed.length} onPress={save} />
       <PrimaryButton testID="discard-mobility" kind="secondary" title="Discard" disabled={saving} onPress={() => run.completed.length ? confirmDiscard(onDiscard) : onDiscard()} />
     </ScrollView>
-  </KeyboardAvoidingView></Screen>;
+  </KeyboardAvoidingView></FullScreen>;
 }
 
 const styles = StyleSheet.create({

@@ -6,7 +6,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfidenceIcon } from '../../src/components/ConfidenceIcon';
 import { Micronutrients } from '../../src/components/Micronutrients';
-import { Card, PrimaryButton, Screen } from '../../src/components/ui';
+import { Card, FullScreen, PrimaryButton } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
 import { archiveFood, createCustomFood, ensureFoodCatalog, getNutritionGoals, keepBrandedFood, listRecentFoods, logFoodEntry, searchFoodCatalog } from '../../src/data/database';
 import { BrandedFood, normalizeBrandQuery } from '../../src/nutrition/brandedFoods';
@@ -76,7 +76,7 @@ export default function AddFood() {
     : scope === 'branded' ? (brandQuery ? 'No matching brands. You can create it below.' : 'Type a brand or product, for example "Chobani vanilla". Brands you pick are saved on this phone.')
     : scope === 'custom' && !query.trim() ? 'You have not created any foods yet.' : 'No matching foods. You can create it below.';
 
-  return <Screen>
+  return <FullScreen>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
         <Pressable testID="food-add-close" accessibilityRole="button" accessibilityLabel={mode === 'search' ? 'Close' : 'Back'} onPress={() => (mode === 'search' ? router.back() : setMode('search'))} style={styles.headerButton}><Ionicons name={mode === 'search' ? 'close' : 'chevron-back'} size={28} color={t.text} /></Pressable>
@@ -108,7 +108,7 @@ export default function AddFood() {
         onLog={async (quantity, confidence) => { setSaving(true); try { await logFoodEntry({ food, quantity, meal, confidence, day }); done(); } catch (error) { Alert.alert('Could not log food', error instanceof Error ? error.message : String(error)); setSaving(false); } }} />}
       {mode === 'create' && <CreateForm initialName={query} onCreated={created => { refresh(); void syncNow().catch(console.warn); pick(created); }} />}
     </KeyboardAvoidingView>
-  </Screen>;
+  </FullScreen>;
 }
 
 function LogPanel({ food, goals, meal, setMeal, saving, onLog, onRemoveFood }: { food: Food; goals?: Micros; meal: Meal; setMeal: (meal: Meal) => void; saving: boolean; onLog: (quantity: number, confidence: Confidence) => void; onRemoveFood: () => void }) {
