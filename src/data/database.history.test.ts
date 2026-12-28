@@ -136,6 +136,31 @@ test("listRecentHistory hydrates only the requested newest workouts", async () =
   }
 });
 
+test("exercise history groups completed sets by finished workout, newest first", async () => {
+  delete process.env.EXPO_PUBLIC_E2E_FIXTURES;
+  const db = await import("./database");
+  await db.initializeDatabase();
+  const at = "2026-11-28T12:00:00.000Z";
+  raw.prepare("INSERT INTO workout_sessions VALUES ('open',NULL,NULL,'Open','active',?,NULL,?,NULL)").run(at, at);
+  raw.prepare("INSERT INTO workout_exercises VALUES ('open-1','open','exercise-0','Exercise 0','weighted',0,?)").run(at);
+  raw.prepare("INSERT INTO workout_sets VALUES ('open-set','open-1',1,999,5,'lb',?,?)").run(at, at);
+  try {
+    calls.queries = 0;
+    const history = await db.listExerciseHistory(["exercise-0", "exercise-0", "never-done"]);
+    assert.equal(calls.queries, 1);
+    assert.deepEqual(Object.keys(history), ["exercise-0"]);
+    assert.equal(history["exercise-0"].length, COUNT);
+    assert.deepEqual(history["exercise-0"][0], {
+      sessionId: "session-0",
+      endedAt: "2026-11-26T12:00:00.000Z",
+      sets: [1, 2, 3].map((setNumber) => ({ setNumber, weight: COUNT * 10 + setNumber, reps: 5, unit: "lb" })),
+    });
+    assert.deepEqual(await db.listExerciseHistory([]), {});
+  } finally {
+    raw.prepare("DELETE FROM workout_sessions WHERE id='open'").run();
+  }
+});
+
 test("feed-only pull merges cards and feedback without a full sync bundle", async () => {
   {
     delete process.env.EXPO_PUBLIC_E2E_FIXTURES;

@@ -68,6 +68,54 @@ describe('Local workout persistence', () => {
     await assertLoggedSet();
   });
 
+  it('fills in recommended reps and weight from the last workout and charts progress', async () => {
+    const start = async () => {
+      await element(by.id('tab-today')).tap();
+      await element(by.text('Start an empty workout')).tap();
+      await element(by.text('Add exercise')).tap();
+      await element(by.id('exercise-search')).replaceText('Barbell Bench Press');
+      await element(by.label('Select Barbell Bench Press')).tap();
+      await visible(element(by.label('Set 1 weight')));
+    };
+    await start();
+    // Nothing logged yet: a rep range, but no invented weight to complete by accident.
+    await expect(element(by.label('Set 1 reps'))).toHaveText('8');
+    await expect(element(by.text('8–12 reps')).atIndex(0)).toBeVisible();
+    await element(by.label('Complete set')).atIndex(0).tap();
+    await visible(element(by.text('Enter weight and reps first')));
+    await element(by.text('OK')).tap();
+    await element(by.label('Progress for Barbell Bench Press')).tap();
+    await visible(element(by.id('progress-empty-Barbell Bench Press')));
+    await element(by.label('Progress for Barbell Bench Press')).tap();
+    await element(by.label('Set 1 weight')).replaceText('130');
+    await element(by.label('Set 1 more weight')).tap();
+    await expect(element(by.label('Set 1 weight'))).toHaveText('135');
+    await element(by.label('Set 1 more reps')).tap();
+    await element(by.label('Set 1 more reps')).tap();
+    await element(by.label('Set 1 fewer reps')).tap();
+    await expect(element(by.label('Set 1 reps'))).toHaveText('9');
+    // A stepped value is saved before the set is completed.
+    await device.terminateApp();
+    await launch();
+    await element(by.id('resume-workout')).tap();
+    await visible(element(by.label('Set 1 weight')));
+    await expect(element(by.label('Set 1 weight'))).toHaveText('135');
+    await expect(element(by.label('Set 1 reps'))).toHaveText('9');
+    await element(by.label('Complete set')).atIndex(0).tap();
+    await element(by.text('Skip')).tap();
+    await element(by.id('finish-workout')).tap();
+    await visible(element(by.id('screen-progress-title')));
+
+    // The top of the 7 to 9 range was reached, so the next workout is one step heavier.
+    await start();
+    await expect(element(by.label('Set 1 weight'))).toHaveText('140');
+    await expect(element(by.label('Set 1 reps'))).toHaveText('7');
+    await expect(element(by.text('135–140 lb')).atIndex(0)).toBeVisible();
+    await expect(element(by.text('7–9 reps')).atIndex(0)).toBeVisible();
+    await element(by.label('Progress for Barbell Bench Press')).tap();
+    await visible(element(by.id('progress-chart-Barbell Bench Press')));
+  });
+
   it('recovers an active workout and saves history corrections across restart', async () => {
     await startAndLogSet();
     await device.terminateApp();
@@ -137,8 +185,13 @@ describe('Local workout persistence', () => {
     await visible(element(by.text('Open Plan')));
     await element(by.text('Open Plan')).tap();
     await visible(element(by.text('0 of 3 workouts completed this week')));
+    await expect(element(by.text('Barbell Bench Press · 1 sets · 5–7 reps')).atIndex(0)).toBeVisible();
     await element(by.id('start-plan-day-1')).tap();
     await visible(element(by.label('Set 1 weight')));
+    // The coach's rep range fills the box. The fixture has no logged sets, so it has no weight.
+    await expect(element(by.text("Weighted · Coach's reps"))).toBeVisible();
+    await expect(element(by.label('Set 1 reps'))).toHaveText('5');
+    await expect(element(by.text('5–7 reps'))).toBeVisible();
     await device.terminateApp();
     await launch();
     await element(by.id('resume-workout')).tap();

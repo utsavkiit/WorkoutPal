@@ -205,7 +205,11 @@ Deno.serve(async (request) => {
         .replace(/```$/, "")
         .trim();
       const parsed = JSON.parse(cleaned);
-      run.validationErrors = proposalErrors(parsed, input);
+      run.validationErrors = proposalErrors(
+        parsed,
+        input,
+        run.promptVersion === PLAN_PROMPT_VERSION,
+      );
       if (run.validationErrors.length)
         throw new Error(
           "The generated plan did not pass validation. Your current plan is unchanged.",

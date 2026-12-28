@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from "react-native";
-import { Text, TextInput } from "../src/components/Text";
+import { Text } from "../src/components/Text";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ExercisePicker } from "../src/components/ExercisePicker";
+import { ExerciseProgress } from "../src/components/ExerciseProgress";
+import { Stepper } from "../src/components/Stepper";
 import { Card, EmptyState, PrimaryButton, Screen } from "../src/components/ui";
 import {
   addExerciseToWorkout,
@@ -11,6 +13,8 @@ import {
   discardWorkout,
   finishWorkout,
   getActiveWorkout,
+  getWorkoutTargets,
+  listExerciseHistory,
   moveWorkoutExercise,
   removeSet,
   removeWorkoutExercise,
@@ -19,6 +23,7 @@ import {
 } from "../src/data/database";
 import { useApp } from "../src/context/AppContext";
 import { useTheme } from "../src/theme";
+import type { SetTarget } from "../src/plans/model";
 import { WorkoutExercise, WorkoutSet } from "../src/types";
 import {
   secondsToClock,
@@ -26,29 +31,47 @@ import {
   validWeight,
   workoutDuration,
 } from "../src/utils";
+import {
+  ExerciseSession,
+  rangeLabel,
+  setDefaults,
+  SetRecommendation,
+  stepReps,
+  stepWeight,
+} from "../src/training/recommendation";
 import { canCompleteSet, previousLabel } from "../src/domain";
+
+const NO_HISTORY: ExerciseSession[] = [];
 
 function SetRow({
   set,
   type,
+  recommended,
   onChanged,
   onComplete,
 }: {
   set: WorkoutSet;
+  recommended: SetRecommendation;
   type: "weighted" | "bodyweight";
   onChanged: () => void;
   onComplete: () => void;
 }) {
   const t = useTheme();
-  const [weight, setWeight] = useState(set.weight?.toString() ?? "");
-  const [reps, setReps] = useState(set.reps?.toString() ?? "");
+  // Recommended values only fill the boxes. Nothing is saved until the user
+  // changes a value or completes the set.
+  const startWeight = (set.weight ?? recommended.weight)?.toString() ?? "";
+  const startReps = (set.reps ?? recommended.reps).toString();
+  const [weight, setWeight] = useState(startWeight);
+  const [reps, setReps] = useState(startReps);
   const [completedAt, setCompletedAt] = useState(set.completedAt);
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    setWeight(set.weight?.toString() ?? "");
-    setReps(set.reps?.toString() ?? "");
-    setCompletedAt(set.completedAt);
-  }, [set.weight, set.reps, set.completedAt]);
+  useEffect(() => setWeight(startWeight), [startWeight]);
+  useEffect(() => setReps(startReps), [startReps]);
+  useEffect(() => setCompletedAt(set.completedAt), [set.completedAt]);
+  const saveWeight = (value: string) =>
+    updateSet(set.id, "weight", value === "" ? null : Number(value));
+  const saveReps = (value: string) =>
+    updateSet(set.id, "reps", value === "" ? null : Number(value));
   const finish = async () => {
     if (saving) return;
     const wasCompletedAt = completedAt;
@@ -85,97 +108,116 @@ function SetRow({
   };
   const previous = previousLabel(set.previous);
   return (
-    <View style={[styles.setRow, completedAt && { opacity: 0.58 }]}>
-      <Text style={[styles.setNumber, { color: t.secondary }]}>
-        {set.setNumber}
-      </Text>
-      <Text style={[styles.previous, { color: t.secondary }]}>{previous}</Text>
-      {type === "weighted" && (
-        <TextInput
-          accessibilityLabel={`Set ${set.setNumber} weight`}
-          editable={!completedAt}
-          selectTextOnFocus
-          keyboardType="decimal-pad"
-          value={weight}
-          onChangeText={(v) => validWeight(v) && setWeight(v)}
-          onBlur={() =>
-            updateSet(set.id, "weight", weight === "" ? null : Number(weight))
-          }
-          placeholder="0"
-          placeholderTextColor={t.secondary}
-          style={[
-            styles.numberInput,
-            { color: t.text, backgroundColor: t.input },
-          ]}
+    <View style={[styles.set, completedAt && { opacity: 0.58 }]}>
+      <View style={styles.setHeader}>
+        <Text style={[styles.setNumber, { color: t.text }]}>
+          Set {set.setNumber}
+        </Text>
+        <Text numberOfLines={1} style={[styles.previous, { color: t.secondary }]}>
+          {set.previous ? `Last time ${previous}` : "First time"}
+        </Text>
+        {!completedAt && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Remove set"
+            hitSlop={12}
+            onPress={async () => {
+              await removeSet(set.id);
+              onChanged();
+            }}
+          >
+            <Ionicons name="close" size={18} color={t.secondary} />
+          </Pressable>
+        )}
+      </View>
+      <View style={styles.setRow}>
+        {type === "weighted" && (
+          <Stepper
+            label={`Set ${set.setNumber} weight`}
+            lessLabel={`Set ${set.setNumber} less weight`}
+            moreLabel={`Set ${set.setNumber} more weight`}
+            value={weight}
+            hint={
+              recommended.weightRange
+                ? rangeLabel(recommended.weightRange, set.unit)
+                : `Start light (${set.unit})`
+            }
+            disabled={Boolean(completedAt)}
+            keyboardType="decimal-pad"
+            onChangeText={(v) => validWeight(v) && setWeight(v)}
+            onBlur={() => saveWeight(weight)}
+            onStep={(direction) => {
+              const next = stepWeight(weight, set.unit, direction);
+              setWeight(next);
+              saveWeight(next);
+            }}
+          />
+        )}
+        <Stepper
+          label={`Set ${set.setNumber} reps`}
+          lessLabel={`Set ${set.setNumber} fewer reps`}
+          moreLabel={`Set ${set.setNumber} more reps`}
+          value={reps}
+          hint={rangeLabel(recommended.repsRange, "reps")}
+          disabled={Boolean(completedAt)}
+          keyboardType="number-pad"
+          onChangeText={(v) => validReps(v) && setReps(v)}
+          onBlur={() => saveReps(reps)}
+          onStep={(direction) => {
+            const next = stepReps(reps, direction);
+            setReps(next);
+            saveReps(next);
+          }}
         />
-      )}
-      <TextInput
-        accessibilityLabel={`Set ${set.setNumber} reps`}
-        editable={!completedAt}
-        selectTextOnFocus
-        keyboardType="number-pad"
-        value={reps}
-        onChangeText={(v) => validReps(v) && setReps(v)}
-        onBlur={() =>
-          updateSet(set.id, "reps", reps === "" ? null : Number(reps))
-        }
-        placeholder="0"
-        placeholderTextColor={t.secondary}
-        style={[
-          styles.numberInput,
-          { color: t.text, backgroundColor: t.input },
-        ]}
-      />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          completedAt ? "Mark set incomplete" : "Complete set"
-        }
-        accessibilityState={{ disabled: saving, selected: Boolean(completedAt) }}
-        disabled={saving}
-        onPress={finish}
-        style={[
-          styles.check,
-          { backgroundColor: completedAt ? t.train : t.elevated },
-        ]}
-      >
-        <Ionicons
-          name="checkmark"
-          size={22}
-          color={completedAt ? t.onTrain : t.secondary}
-        />
-      </Pressable>
-      {!completedAt && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Remove set"
-          hitSlop={8}
-          onPress={async () => {
-            await removeSet(set.id);
-            onChanged();
-          }}
+          accessibilityLabel={
+            completedAt ? "Mark set incomplete" : "Complete set"
+          }
+          accessibilityState={{ disabled: saving, selected: Boolean(completedAt) }}
+          disabled={saving}
+          onPress={finish}
+          style={[
+            styles.check,
+            { backgroundColor: completedAt ? t.train : t.elevated },
+          ]}
         >
-          <Ionicons name="close" size={18} color={t.secondary} />
+          <Ionicons
+            name="checkmark"
+            size={22}
+            color={completedAt ? t.onTrain : t.secondary}
+          />
         </Pressable>
-      )}
+      </View>
     </View>
   );
 }
 
 function ExerciseCard({
   exercise,
+  history,
+  target,
   index,
   total,
   onChanged,
   onComplete,
 }: {
   exercise: WorkoutExercise;
+  history: ExerciseSession[];
+  target?: SetTarget;
   index: number;
   total: number;
   onChanged: () => void;
   onComplete: () => void;
 }) {
   const t = useTheme();
+  const { preferences } = useApp();
+  const [showProgress, setShowProgress] = useState(false);
+  const recommended = setDefaults(exercise.exerciseType, history, exercise.sets, target);
+  const weighted = exercise.exerciseType === "weighted";
+  const source = !target
+    ? history.length ? " · From your last workouts" : ""
+    : weighted && !target.weight ? " · Coach's reps" : " · Coach's plan";
   const remove = () =>
     Alert.alert(
       `Remove ${exercise.exerciseName}?`,
@@ -200,7 +242,7 @@ function ExerciseCard({
             {exercise.exerciseName}
           </Text>
           <Text style={{ color: t.secondary }}>
-            {exercise.exerciseType === "bodyweight" ? "Bodyweight" : "Weighted"}
+            {weighted ? "Weighted" : "Bodyweight"}{source}
           </Text>
         </View>
         <View style={styles.exerciseActions}>
@@ -243,22 +285,35 @@ function ExerciseCard({
           </Pressable>
         </View>
       </View>
-      <View style={styles.columns}>
-        <Text style={[styles.colSet, { color: t.secondary }]}>SET</Text>
-        <Text style={[styles.colPrevious, { color: t.secondary }]}>
-          PREVIOUS
-        </Text>
-        {exercise.exerciseType === "weighted" && (
-          <Text style={[styles.colNumber, { color: t.secondary }]}>WEIGHT</Text>
-        )}
-        <Text style={[styles.colNumber, { color: t.secondary }]}>REPS</Text>
-        <View style={{ width: 58 }} />
-      </View>
-      {exercise.sets.map((set) => (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Progress for ${exercise.exerciseName}`}
+        accessibilityState={{ expanded: showProgress }}
+        onPress={() => setShowProgress((open) => !open)}
+        style={styles.progressLink}
+      >
+        <Ionicons name="stats-chart" size={16} color={t.text} />
+        <Text style={{ color: t.text, fontWeight: "700" }}>Progress</Text>
+        <Ionicons
+          name={showProgress ? "chevron-up" : "chevron-down"}
+          size={16}
+          color={t.secondary}
+        />
+      </Pressable>
+      {showProgress && (
+        <ExerciseProgress
+          name={exercise.exerciseName}
+          type={exercise.exerciseType}
+          history={history}
+          unit={exercise.sets[0]?.unit ?? preferences.unit}
+        />
+      )}
+      {exercise.sets.map((set, setIndex) => (
         <SetRow
           key={set.id}
           set={set}
           type={exercise.exerciseType}
+          recommended={recommended[setIndex]}
           onChanged={onChanged}
           onComplete={onComplete}
         />
@@ -311,8 +366,33 @@ export default function ActiveWorkout() {
     useState<Awaited<ReturnType<typeof getActiveWorkout>>>(null);
   const [picker, setPicker] = useState(false);
   const [stamp, setStamp] = useState(0);
+  const [history, setHistory] = useState<Record<string, ExerciseSession[]>>({});
+  const [targets, setTargets] = useState<Record<string, SetTarget>>({});
   useEffect(() => {
-    getActiveWorkout().then(setWorkout);
+    let alive = true;
+    (async () => {
+      const next = await getActiveWorkout();
+      // Recommendations are a help, never a reason not to log.
+      const past = await listExerciseHistory(
+        next?.exercises.map((e) => e.exerciseId) ?? [],
+      ).catch((error: unknown) => {
+        console.warn("[workout] exercise history failed:", error);
+        return {};
+      });
+      const planned = await getWorkoutTargets(next?.planAssignment).catch(
+        (error: unknown) => {
+          console.warn("[workout] plan targets failed:", error);
+          return {};
+        },
+      );
+      if (!alive) return;
+      setHistory(past);
+      setTargets(planned);
+      setWorkout(next);
+    })();
+    return () => {
+      alive = false;
+    };
   }, [stamp]);
   const changed = () => {
     setStamp((v) => v + 1);
@@ -411,6 +491,8 @@ export default function ActiveWorkout() {
           renderItem={({ item, index }) => (
             <ExerciseCard
               exercise={item}
+              history={history[item.exerciseId] ?? NO_HISTORY}
+              target={targets[item.exerciseId]}
               index={index}
               total={workout.exercises.length}
               onChanged={changed}
@@ -473,35 +555,27 @@ const styles = StyleSheet.create({
   exerciseHeader: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 16,
+    marginBottom: 4,
   },
   exerciseName: { fontSize: 18, fontWeight: "800", marginBottom: 3 },
   exerciseActions: { flexDirection: "row", gap: 16 },
-  columns: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
-  columnsText: { fontSize: 10, fontWeight: "800" },
-  colSet: { width: 30, fontSize: 10, fontWeight: "800" },
-  colPrevious: { flex: 1, fontSize: 10, fontWeight: "800" },
-  colNumber: {
-    width: 66,
-    textAlign: "center",
-    fontSize: 10,
-    fontWeight: "800",
+  progressLink: {
+    alignSelf: "flex-start",
+    minHeight: 44,
+    marginBottom: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
-  setRow: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 6 },
-  setNumber: { width: 24, textAlign: "center", fontWeight: "800" },
-  previous: { flex: 1, fontSize: 12 },
-  numberInput: {
-    width: 66,
-    height: 40,
-    borderRadius: 10,
-    textAlign: "center",
-    fontSize: 16,
-    fontWeight: "700",
-  },
+  set: { marginBottom: 14, gap: 6 },
+  setHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  setNumber: { fontSize: 14, fontWeight: "700" },
+  previous: { flex: 1, fontSize: 13 },
+  setRow: { flexDirection: "row", gap: 8 },
   check: {
-    width: 40,
-    height: 40,
-    borderRadius: 11,
+    width: 46,
+    height: 46,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },

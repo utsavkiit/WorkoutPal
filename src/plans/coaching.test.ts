@@ -138,3 +138,21 @@ test('compact prompts preserve every workout and completed set without mutating 
  assert.equal(JSON.stringify(source),original);
  assert.equal(source.context.evidenceWorkouts[0].exercises[0].sets[0].id,'set');
 });
+
+test("targets are required for new plans, optional for older runs, and weights need logged sets", () => {
+  const logged = structuredClone(input);
+  logged.context.evidenceWorkouts = [{ id: "w", name: "Push", startedAt: at.toISOString(), endedAt: at.toISOString(), durationMinutes: 40, exercises: [{ exerciseId: exercise.id, name: exercise.name, type: "weighted", sets: [{ id: "s", weight: 100, reps: 8, unit: "kg", completedAt: at.toISOString() }] }] }];
+  const errors = (target: unknown, source = logged) =>
+    proposalErrors({ ...proposal, days: proposal.days.map((d) => ({ ...d, exercises: [{ ...d.exercises[0], target }] })) }, source, true);
+  const reps = { min: 6, max: 8 };
+  assert.deepEqual(proposalErrors(proposal, input), []);
+  assert.deepEqual(proposalErrors(proposal, input, true), ["Missing rep and weight targets."]);
+  assert.deepEqual(errors({ reps, weight: { min: 100, max: 105, unit: "kg" } }), []);
+  assert.deepEqual(errors({ reps, weight: { min: 220, max: 230, unit: "lb" } }), []);
+  // Pounds labelled as kilograms, and a weight for a lift that was never logged.
+  assert.deepEqual(errors({ reps, weight: { min: 220, max: 230, unit: "kg" } }), ["Weight target is not supported by logged sets."]);
+  assert.deepEqual(errors({ reps, weight: { min: 45, max: 65, unit: "lb" } }, input), ["Weight target is not supported by logged sets."]);
+  assert.deepEqual(errors({ reps, weight: null }, input), []);
+  for (const bad of [null, { reps }, { reps: { min: 8.5, max: 9 }, weight: null }, { reps: { min: 9, max: 8 }, weight: null }, { reps, weight: { min: 0, max: 5, unit: "lb" } }, { reps, weight: { min: 5, max: 10, unit: "stone" } }])
+    assert.deepEqual(errors(bad), ["Invalid rep or weight target."]);
+});

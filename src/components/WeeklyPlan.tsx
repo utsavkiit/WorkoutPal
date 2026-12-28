@@ -6,6 +6,7 @@ import { getTrainingProgress, linkSessionToPlanDay, startPlanDay } from "../data
 import { isPlanDaySession, PlanProgress } from "../plans/model";
 import { useApp } from "../context/AppContext";
 import { useTheme } from "../theme";
+import { targetLabel } from "../training/recommendation";
 import { weekPlates } from "../plans/weekBar";
 import { WeekBar } from "./WeekBar";
 import { Card, PrimaryButton } from "./ui";
@@ -139,7 +140,7 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
             </Text>
             {day.exercises.map((e) => (
               <Text key={e.exerciseId} style={{ color: t.text }}>
-                {e.name} · {e.setCount} sets
+                {e.name} · {e.setCount} sets{targetLabel(e.target)}
               </Text>
             ))}
             <PrimaryButton
