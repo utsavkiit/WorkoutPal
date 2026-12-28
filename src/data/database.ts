@@ -62,6 +62,9 @@ import {
 } from './foodStore';
 import { ExerciseSession } from '../training/recommendation';
 import { UserGoalRow, attachGoalOwner, goalSchema, goalsForDay, mergeUserGoal, saveGoals } from './goalStore';
+import { MobilitySessionRow, RemoteMobilityPlan, attachMobilityOwner, clearMobilityRun, insertMobilitySession, mergeMobilityPlan, mergeMobilitySession, mobilitySchema, readMobilityPlans, readMobilityRun, readMobilitySessions, softDeleteMobilitySession, writeMobilityRun } from './mobilityStore';
+import { MobilityProgress, MobilitySession, mobilityProgress } from '../mobility/model';
+import { MobilityRun, sessionFromRun, startRun } from '../mobility/run';
 import { NutritionGoals, NutritionGoalsInput } from '../nutrition/goals';
 import { BrandedFood } from '../nutrition/brandedFoods';
 import { Confidence, CustomFoodInput, Food, FoodLogEntry, Meal, UsdaFoodRow } from '../nutrition/food';
@@ -218,7 +221,7 @@ CREATE INDEX IF NOT EXISTS coach_chat_messages_session ON coach_chat_messages(se
 
 async function initializeDatabaseOnce() {
   const db = await database();
-  await db.execAsync(schema + planSchema + feedSchema + foodSchema + goalSchema);
+  await db.execAsync(schema + planSchema + feedSchema + foodSchema + goalSchema + mobilitySchema);
   await upgradeFoodSchema(db);
   const pref = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM preferences');
   if (!pref?.count) await db.runAsync('INSERT INTO preferences VALUES (?, ?, ?, ?)', 'local', 'lb', 90, now());
@@ -661,7 +664,7 @@ async function enqueueRoutine(id: string) { const routine = await getRoutine(id)
 async function enqueueWorkout(id: string) { const workout = await getWorkout(id); if (workout) await enqueue('workout', id, 'snapshot', workout); }
 export async function getOutbox(ownerId?: string) {
   const db = await database();
-  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry','user_goal') OR json_extract(payload,'$.owner_id')=?" : '';
+  const ownerFilter = ownerId ? "WHERE entity NOT IN ('food','food_log_entry','user_goal','mobility_session') OR json_extract(payload,'$.owner_id')=?" : '';
   return db.getAllAsync<OutboxRow>(`SELECT * FROM outbox ${ownerFilter} ORDER BY created_at, rowid LIMIT 50`, ...(ownerId ? [ownerId] : []));
 }
 export async function completeOutbox(id: string) { const db = await database(); await db.runAsync('DELETE FROM outbox WHERE id=?', id); }
@@ -689,6 +692,7 @@ export async function attachLocalOwner(ownerId: string) {
     await db.runAsync('UPDATE fitness_feed_feedback SET owner_id=? WHERE owner_id IS NULL', ownerId);
     await attachFoodOwner(db, ownerId);
     for (const row of await attachGoalOwner(db, ownerId)) await enqueueWithDatabase(db, 'user_goal', row.id, 'insert', row);
+    for (const row of await attachMobilityOwner(db, ownerId)) await enqueueWithDatabase(db, 'mobility_session', row.id, 'snapshot', row);
     // Upgrade existing local-only installs once per owner, including archived foods and tombstones.
     const key = `cloud_sync_v1:${ownerId}`;
     const backfilled = await db.getFirstAsync('SELECT value FROM food_catalog_state WHERE key=?', key);
@@ -1587,4 +1591,61 @@ export async function saveNutritionGoals(input: NutritionGoalsInput, day: string
 export async function mergeUserGoals(rows: UserGoalRow[], ownerId: string): Promise<void> {
   const db = await database();
   await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { for (const row of rows) await mergeUserGoal(db, row, ownerId); }));
+}
+
+// --- Mobility ---
+
+/** This week's mobility plan and which sessions are done, or null when there is no plan yet. */
+export async function getMobilityProgress(at = new Date()): Promise<MobilityProgress | null> {
+  const db = await database();
+  return mobilityProgress(await readMobilityPlans(db, foodSessionOwner), await readMobilitySessions(db, foodSessionOwner), at);
+}
+export async function listMobilitySessions(): Promise<MobilitySession[]> { return readMobilitySessions(await database(), foodSessionOwner); }
+export async function getMobilityRun(): Promise<MobilityRun | null> { return readMobilityRun(await database()); }
+
+/** Starts a planned session, or returns the one already in progress. */
+export async function startMobilitySession(planSessionId: string, at = new Date()): Promise<MobilityRun> {
+  const db = await database();
+  let run!: MobilityRun;
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const active = await readMobilityRun(db);
+    if (active) { run = active; return; }
+    const plan = selectPlan(await readMobilityPlans(db, foodSessionOwner), at);
+    const session = plan?.sessions.find((item) => item.id === planSessionId);
+    if (!plan || !session) throw new Error('The plan changed. Open Train and choose a session again.');
+    run = startRun({ id: makeId(), planId: plan.id, session, weekStart: weekStart(at, plan.timezone), startedAt: at.toISOString() });
+    await writeMobilityRun(db, run);
+  }));
+  return run;
+}
+export async function saveMobilityRun(run: MobilityRun): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => writeMobilityRun(db, run));
+}
+export async function discardMobilityRun(): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => clearMobilityRun(db));
+}
+/** Records the finished session, queues it for sync and clears the one in progress, all or nothing. */
+export async function finishMobilityRun(run: MobilityRun, note: string): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const row = await insertMobilitySession(db, sessionFromRun(run, { note, ownerId: foodSessionOwner, at: now() }));
+    await enqueueWithDatabase(db, 'mobility_session', row.id, 'snapshot', row);
+    await clearMobilityRun(db);
+  }));
+}
+export async function deleteMobilitySession(id: string): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    const row = await softDeleteMobilitySession(db, id, now());
+    if (row) await enqueueWithDatabase(db, 'mobility_session', row.id, 'snapshot', row);
+  }));
+}
+export async function mergeMobility(plans: RemoteMobilityPlan[], sessions: MobilitySessionRow[], ownerId: string): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    for (const row of plans) await mergeMobilityPlan(db, row, ownerId);
+    for (const row of sessions) await mergeMobilitySession(db, row, ownerId);
+  }));
 }
