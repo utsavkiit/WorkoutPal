@@ -5,6 +5,7 @@ import { Text, TextInput } from "../../src/components/Text";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable } from "react-native";
+import { MoveRow } from "../../src/components/MoveRow";
 import { Card, Loading, Screen } from "../../src/components/ui";
 import {
   deleteHistoryExercise,
@@ -25,6 +26,7 @@ import {
 import { WorkoutExercise, WorkoutSession, WorkoutSet } from "../../src/types";
 import { useApp } from "../../src/context/AppContext";
 import { useTheme } from "../../src/theme";
+import type { TickedMove } from "../../src/training/warmUp";
 import { TrainingPlan } from "../../src/plans/model";
 import { now, validReps, validWeight, workoutDuration } from "../../src/utils";
 
@@ -268,6 +270,27 @@ export default function HistoryDetail() {
         : v,
     );
 
+  // Left out when nothing was ticked, which includes every older workout.
+  const movesCard = (title: string, moves: TickedMove[] = []) =>
+    moves.some((move) => move.completedAt) && (
+      <Card style={{ ...styles.card, gap: 12 }}>
+        <Text style={[styles.exerciseName, { color: t.text }]}>{title}</Text>
+        {moves.map((move) => (
+          <MoveRow
+            key={move.moveId}
+            move={move}
+            right={
+              move.completedAt ? (
+                <Ionicons name="checkmark-circle" size={30} color={t.train} accessibilityLabel="Done" />
+              ) : (
+                <Text style={{ color: t.secondary }}>Skipped</Text>
+              )
+            }
+          />
+        ))}
+      </Card>
+    );
+
   return (
     <Screen>
       <KeyboardAvoidingView
@@ -433,6 +456,7 @@ export default function HistoryDetail() {
               </View>
             </Card>
           )}
+          {!editing && movesCard("Warm-up", item.moves?.warmUp)}
           {item.exercises.map((exercise) => (
             <Card key={exercise.id} style={styles.card}>
               <View style={styles.exerciseHeader}>
@@ -530,6 +554,7 @@ export default function HistoryDetail() {
               ))}
             </Card>
           ))}
+          {!editing && movesCard("Cool-down", item.moves?.coolDown)}
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>

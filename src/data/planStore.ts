@@ -7,10 +7,12 @@ import {
   validatePlan,
 } from "../plans/model";
 import { PlanRun, proposalErrors } from "../plans/coaching";
+import type { WorkoutMoves } from "../training/warmUp";
 
 export const planSchema = `
 CREATE TABLE IF NOT EXISTS training_plans (id TEXT PRIMARY KEY, owner_id TEXT, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workout_plan_links (session_id TEXT PRIMARY KEY REFERENCES workout_sessions(id) ON DELETE CASCADE, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS workout_moves (session_id TEXT PRIMARY KEY REFERENCES workout_sessions(id) ON DELETE CASCADE, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS coach_plan_runs (id TEXT PRIMARY KEY, owner_id TEXT, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS coach_plan_decisions (id TEXT PRIMARY KEY, owner_id TEXT, payload TEXT NOT NULL);
 `;
@@ -162,4 +164,16 @@ export async function upsertSessionAssignment(
 
 export async function unassignSession(db: DB, sessionId: string) {
   await db.runAsync("DELETE FROM workout_plan_links WHERE session_id=?", sessionId);
+}
+
+/** The warm-up and cool-down of one workout. While it is in progress only ticked
+ * moves are stored; finishing it stores the whole list, ticked or not. */
+export async function readWorkoutMoves(db: DB, sessionId: string): Promise<WorkoutMoves | null> {
+  const row = await db.getFirstAsync<{ payload: string }>("SELECT payload FROM workout_moves WHERE session_id=?", sessionId);
+  return row ? JSON.parse(row.payload) : null;
+}
+
+export async function writeWorkoutMoves(db: DB, sessionId: string, moves: WorkoutMoves | null) {
+  if (moves) await db.runAsync("INSERT INTO workout_moves (session_id,payload) VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET payload=excluded.payload", sessionId, JSON.stringify(moves));
+  else await db.runAsync("DELETE FROM workout_moves WHERE session_id=?", sessionId);
 }

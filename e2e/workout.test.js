@@ -174,7 +174,7 @@ describe('Local workout persistence', () => {
     await element(by.text('Start recommended workout')).tap();
     await visible(element(by.text('Coach Full Body')));
     await expect(element(by.text('Barbell Bench Press'))).toBeVisible();
-    await expect(element(by.text('Barbell Row'))).toBeVisible();
+    await waitFor(element(by.text('Barbell Row'))).toBeVisible().whileElement(by.id('workout-scroll')).scroll(200, 'down');
     await device.terminateApp();
     await launch();
     await element(by.id('resume-workout')).tap();
@@ -379,6 +379,33 @@ describe('Local workout persistence', () => {
     await expect(element(by.id('home-weekly-progress'))).toHaveText('1 workout completed this week');
     await element(by.id('tab-progress')).tap();
     await expect(element(by.text('Quick Workout'))).toBeVisible();
+  });
+
+  it('ticks off a matched warm-up and cool-down, keeps them after restart, and shows them in history', async () => {
+    await startAndLogSet();
+    await expect(element(by.id('warmUp-count'))).toHaveText('0 of 4');
+    await element(by.id('warmUp-how-arm-circles')).tap();
+    await visible(element(by.text('Where you should feel it')));
+    await element(by.id('warmUp-how-arm-circles')).tap();
+    await element(by.id('warmUp-march-in-place')).tap();
+    await expect(element(by.id('warmUp-count'))).toHaveText('1 of 4');
+    await device.terminateApp();
+    await launch();
+    await element(by.id('resume-workout')).tap();
+    await visible(element(by.id('warmUp-count')));
+    await expect(element(by.id('warmUp-count'))).toHaveText('1 of 4');
+    for (const move of ['arm-circles', 'wall-slides', 'upper-back-rotation']) await element(by.id(`warmUp-${move}`)).tap();
+    // The finished list folds away and can be opened again.
+    await waitFor(element(by.id('warmUp-march-in-place'))).not.toExist().withTimeout(5000);
+    await expect(element(by.id('warmUp-count'))).toHaveText('4 of 4');
+    await waitFor(element(by.id('coolDown-chest-stretch'))).toBeVisible().whileElement(by.id('workout-scroll')).scroll(200, 'down');
+    await element(by.id('coolDown-chest-stretch')).tap();
+    await expect(element(by.id('coolDown-count'))).toHaveText('1 of 2');
+    await element(by.id('finish-workout')).tap();
+    await openHistory();
+    await visible(element(by.text('Warm-up')));
+    await expect(element(by.text('March in place'))).toBeVisible();
+    await expect(element(by.text('Skipped'))).toExist();
   });
 
   it('runs a mobility session across a restart, saves it, and keeps it apart from workouts', async () => {

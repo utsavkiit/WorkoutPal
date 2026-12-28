@@ -1,5 +1,5 @@
 import { foodSyncSnapshot, mergeFoodSyncRow, FoodSyncEntity, FoodSyncRow } from './foodSync';
-import { planSchema, readPlans, insertPlan, readRuns, insertRun, readDecisions, insertDecision, assignSession, upsertSessionAssignment, unassignSession } from './planStore';
+import { planSchema, readPlans, insertPlan, readRuns, insertRun, readDecisions, insertDecision, assignSession, upsertSessionAssignment, unassignSession, readWorkoutMoves, writeWorkoutMoves } from './planStore';
 import { TrainingPlan, PlanAssignment, SetTarget, selectPlan, weekStart, nextWeek, planProgress, planTargets, dayFromRoutine } from '../plans/model';
 import { PlanRun, proposalIsStale } from '../plans/coaching';
 import * as SQLite from 'expo-sqlite';
@@ -61,9 +61,10 @@ import {
   FoodSearchOptions,
 } from './foodStore';
 import { ExerciseSession } from '../training/recommendation';
+import { MoveSection, RecommendedMoves, WorkoutMoves, markMove, recommendMoves, withTicks } from '../training/warmUp';
 import { UserGoalRow, attachGoalOwner, goalSchema, goalsForDay, mergeUserGoal, saveGoals } from './goalStore';
 import { MobilitySessionRow, RemoteMobilityPlan, attachMobilityOwner, clearMobilityRun, insertMobilitySession, mergeMobilityPlan, mergeMobilitySession, mobilitySchema, readMobilityPlans, readMobilityRun, readMobilitySessions, softDeleteMobilitySession, writeMobilityRun } from './mobilityStore';
-import { MobilityProgress, MobilitySession, mobilityProgress } from '../mobility/model';
+import { MobilityProgress, MobilitySession, PlannedMove, mobilityProgress } from '../mobility/model';
 import { MobilityRun, sessionFromRun, startRun } from '../mobility/run';
 import { NutritionGoals, NutritionGoalsInput } from '../nutrition/goals';
 import { BrandedFood } from '../nutrition/brandedFoods';
@@ -412,6 +413,7 @@ async function hydrateSessions(rows: SessionRow[]): Promise<WorkoutSession[]> {
   const exercisesBySession = new Map<string, WorkoutExerciseRow[]>();
   const setsByExercise = new Map<string, SetRow[]>();
   const linkBySession = new Map<string, string>();
+  const movesBySession = new Map<string, string>();
 
   for (const ids of chunk(rows.map((row) => row.id))) {
     const placeholders = ids.map(() => '?').join(',');
@@ -422,6 +424,9 @@ async function hydrateSessions(rows: SessionRow[]): Promise<WorkoutSession[]> {
     }
     for (const link of await db.getAllAsync<{ session_id: string; payload: string }>(`SELECT session_id,payload FROM workout_plan_links WHERE session_id IN (${placeholders})`, ...ids)) {
       linkBySession.set(link.session_id, link.payload);
+    }
+    for (const moves of await db.getAllAsync<{ session_id: string; payload: string }>(`SELECT session_id,payload FROM workout_moves WHERE session_id IN (${placeholders})`, ...ids)) {
+      movesBySession.set(moves.session_id, moves.payload);
     }
   }
 
@@ -476,8 +481,8 @@ async function hydrateSessions(rows: SessionRow[]): Promise<WorkoutSession[]> {
         previous: previousFor(exercise.exercise_id, set.set_number),
       })),
     }));
-    const payload = linkBySession.get(row.id);
-    return { planAssignment: payload ? JSON.parse(payload) : null, id: row.id, ownerId: row.owner_id, routineId: row.routine_id, name: row.name, status: row.status, startedAt: row.started_at, endedAt: row.ended_at, updatedAt: row.updated_at, exercises: hydrated };
+    const payload = linkBySession.get(row.id); const moves = movesBySession.get(row.id);
+    return { planAssignment: payload ? JSON.parse(payload) : null, moves: moves ? JSON.parse(moves) : null, id: row.id, ownerId: row.owner_id, routineId: row.routine_id, name: row.name, status: row.status, startedAt: row.started_at, endedAt: row.ended_at, updatedAt: row.updated_at, exercises: hydrated };
   });
 }
 
@@ -580,7 +585,9 @@ export async function finishWorkout(id: string) {
   const db = await database(); const count = await db.getFirstAsync<{ count: number }>(`SELECT COUNT(*) AS count FROM workout_sets ws JOIN workout_exercises we ON we.id=ws.workout_exercise_id WHERE we.session_id=? AND ws.completed_at IS NOT NULL`, id);
   if (!count?.count) throw new Error('Complete at least one set before finishing.');
   const timestamp = now();
-  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { await db.runAsync(`DELETE FROM workout_sets WHERE completed_at IS NULL AND workout_exercise_id IN (SELECT id FROM workout_exercises WHERE session_id=?)`, id); await db.runAsync("UPDATE workout_sessions SET status='completed',ended_at=?,updated_at=? WHERE id=?", timestamp, timestamp, id); await enqueueWorkout(id); }));
+  // Never a reason not to finish: without a recommendation, the ticks already stored are kept.
+  const moves = await getWorkoutMoves(id).catch((error: unknown) => { console.warn('[workout] warm-up list not saved:', error); return null; });
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => { if (moves) await writeWorkoutMoves(db, id, { warmUp: moves.warmUp, coolDown: moves.coolDown }); await db.runAsync(`DELETE FROM workout_sets WHERE completed_at IS NULL AND workout_exercise_id IN (SELECT id FROM workout_exercises WHERE session_id=?)`, id); await db.runAsync("UPDATE workout_sessions SET status='completed',ended_at=?,updated_at=? WHERE id=?", timestamp, timestamp, id); await enqueueWorkout(id); }));
 }
 export async function discardWorkout(id: string) { const db = await database(); await db.runAsync("DELETE FROM workout_sessions WHERE id=? AND status='active'", id); }
 
@@ -1193,6 +1200,7 @@ export async function mergeRemoteData(bundle: { exercises: any[]; routines: any[
       await db.runAsync(`INSERT INTO workout_sessions VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,routine_id=excluded.routine_id,name=excluded.name,status=excluded.status,started_at=excluded.started_at,ended_at=excluded.ended_at,updated_at=excluded.updated_at,synced_at=excluded.synced_at`,w.id,w.owner_id,w.routine_id,w.name,w.status,w.started_at,w.ended_at,w.updated_at,now());
       if (w.plan_assignment) await upsertSessionAssignment(db, w.id, w.plan_assignment);
       else await unassignSession(db, w.id);
+      await writeWorkoutMoves(db, w.id, w.moves ?? null);
       await db.runAsync('DELETE FROM workout_exercises WHERE session_id=?',w.id);
       for (const e of w.workout_exercises??[]) {
         await db.runAsync('INSERT INTO workout_exercises VALUES (?,?,?,?,?,?,?)',e.id,w.id,e.exercise_id,e.exercise_name,e.exercise_type,e.sort_order,e.updated_at);
@@ -1340,6 +1348,34 @@ export async function getWorkoutTargets(assignment?: PlanAssignment | null, at =
   const plans = await listTrainingPlans();
   const plan = assignment ? plans.find(p => p.id === assignment.planId) : selectPlan(plans, at);
   return plan ? planTargets(plan, assignment?.dayId) : {};
+}
+async function muscleGroups(): Promise<Map<string, string>> {
+  const rows = await (await database()).getAllAsync<{ id: string; muscle_group: string }>('SELECT id,muscle_group FROM exercises');
+  return new Map(rows.map((row) => [row.id, row.muscle_group]));
+}
+/** The warm-up and cool-down for each day of a plan. */
+export async function getPlanMoves(plan: TrainingPlan): Promise<Record<string, RecommendedMoves>> {
+  const groups = await muscleGroups();
+  return Object.fromEntries(plan.days.map((day) => [day.id, recommendMoves(day.exercises.map((e) => ({ name: e.name, muscleGroup: groups.get(e.exerciseId) ?? '' })), day)]));
+}
+/** The warm-up and cool-down for a workout in progress: the plan day's own list
+ * or one matched to its exercises, together with every move already ticked. */
+export async function getWorkoutMoves(sessionId: string): Promise<RecommendedMoves & WorkoutMoves> {
+  const db = await database();
+  const exercises = await db.getAllAsync<{ name: string; muscleGroup: string | null }>('SELECT we.exercise_name AS name, e.muscle_group AS muscleGroup FROM workout_exercises we LEFT JOIN exercises e ON e.id=we.exercise_id WHERE we.session_id=? ORDER BY we.sort_order', sessionId);
+  const link = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM workout_plan_links WHERE session_id=?', sessionId);
+  const assignment: PlanAssignment | null = link ? JSON.parse(link.payload) : null;
+  const day = assignment && (await readPlans(db)).find((plan) => plan.id === assignment.planId)?.days.find((item) => item.id === assignment.dayId);
+  const recommended = recommendMoves(exercises.map((e) => ({ name: e.name, muscleGroup: e.muscleGroup ?? '' })), day);
+  return { ...recommended, ...withTicks(recommended, await readWorkoutMoves(db, sessionId)) };
+}
+/** Ticks or unticks one warm-up or cool-down move of the workout in progress. */
+export async function setWorkoutMove(sessionId: string, section: MoveSection, move: PlannedMove, done: boolean): Promise<void> {
+  const db = await database();
+  await serializeProposalSyncTransaction(() => db.withTransactionAsync(async () => {
+    if (!await db.getFirstAsync("SELECT id FROM workout_sessions WHERE id=? AND status='active'", sessionId)) throw new Error('This workout is no longer in progress.');
+    await writeWorkoutMoves(db, sessionId, markMove(await readWorkoutMoves(db, sessionId), section, move, done ? now() : null));
+  }));
 }
 export async function startPlanDay(dayId: string, at = new Date()) {
   const db = await database(); const preferences = await getPreferences();

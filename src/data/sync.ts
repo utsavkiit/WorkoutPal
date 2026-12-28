@@ -92,7 +92,7 @@ export async function pushPending(session: Session) {
         const { error } = await supabase.from('workout_sets').delete().eq('id', item.entity_id); if (error) throw error;
       } else if (item.entity === 'workout') {
         const workout = payload as WorkoutSession;
-        const result = await supabase.from('workout_sessions').upsert({ id: workout.id, owner_id: session.user.id, routine_id: workout.routineId, name: workout.name, status: workout.status, started_at: workout.startedAt, ended_at: workout.endedAt, updated_at: workout.updatedAt, plan_assignment:workout.planAssignment??null }); if (result.error) throw result.error;
+        const result = await supabase.from('workout_sessions').upsert({ id: workout.id, owner_id: session.user.id, routine_id: workout.routineId, name: workout.name, status: workout.status, started_at: workout.startedAt, ended_at: workout.endedAt, updated_at: workout.updatedAt, plan_assignment:workout.planAssignment??null, moves: workout.moves ?? null }); if (result.error) throw result.error;
         for (const exercise of workout.exercises) {
           const exerciseResult = await supabase.from('workout_exercises').upsert({ id: exercise.id, session_id: workout.id, exercise_id: exercise.exerciseId, exercise_name: exercise.exerciseName, exercise_type: exercise.exerciseType, sort_order: exercise.sortOrder, updated_at: workout.updatedAt }); if (exerciseResult.error) throw exerciseResult.error;
           if (exercise.sets.length) {

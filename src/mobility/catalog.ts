@@ -70,6 +70,14 @@ export const MOBILITY_MOVES: readonly MobilityMove[] = [
     pose: { ghost: [[[100, 62], [62, 36], [34, 14]], [[100, 62], [138, 36], [166, 14]]], legs: [[[93, 118], [84, 178]], [[107, 118], [116, 178]]], torso: [[100, 64], [100, 114]], arms: [[[96, 60], [58, 62], [22, 64]], [[104, 60], [142, 62], [178, 64]]], feel: [[[88, 61], [72, 62]], [[112, 61], [128, 62]]], head: [100, 28] } },
   { id: 'wall-slides', name: 'Wall slides', area: 'Shoulders', kind: 'reps', eachSide: false, cue: 'Forearms on the wall, slide them up and down without shrugging.',
     pose: { prop: [[[150, 14], [150, 184]]], ghost: [[[108, 64], [132, 94], [140, 60]]], legs: [[[102, 118], [104, 148], [98, 178], [116, 179]]], torso: [[106, 62], [102, 116]], arms: [[[108, 64], [136, 56], [140, 18]]], feel: [[[105, 68], [103, 90]]], head: [106, 32] } },
+  { id: 'march-in-place', name: 'March in place', area: 'Whole body', kind: 'reps', eachSide: true, cue: 'Drive your knees to hip height and swing your arms. Speed up until you feel warm.',
+    pose: { far: [[[100, 58], [122, 84], [140, 60]], [[98, 108], [98, 144], [96, 178], [112, 179]]], legs: [[[98, 108], [136, 104], [130, 146], [146, 150]]], torso: [[100, 54], [98, 106]], arms: [[[98, 58], [74, 82], [92, 102]]], feel: [[[104, 107], [130, 105]]], head: [103, 24] } },
+  { id: 'bodyweight-squats', name: 'Bodyweight squats', area: 'Hips', kind: 'reps', eachSide: false, cue: 'Sit down between your hips, heels flat, then stand tall. Go a little deeper each rep.',
+    pose: { ghost: [[[100, 44], [98, 104]]], legs: [[[64, 134], [118, 122], [102, 178], [122, 179]]], torso: [[104, 80], [66, 130]], arms: [[[104, 82], [134, 86], [164, 80]]], feel: [[[72, 132], [112, 123]]], head: [120, 52] } },
+  { id: 'overhead-triceps-stretch', name: 'Overhead triceps stretch', area: 'Shoulders', kind: 'hold', eachSide: true, cue: 'Hand down your upper back. Use the other hand to ease your elbow back.',
+    pose: { legs: [[[93, 124], [84, 178]], [[107, 124], [116, 178]]], torso: [[100, 82], [100, 120]], arms: [[[86, 80], [70, 40], [116, 22]], [[114, 80], [126, 24], [108, 66]]], feel: [[[116, 72], [124, 34]]], head: [98, 50] } },
+  { id: 'cross-body-shoulder-stretch', name: 'Cross-body shoulder stretch', area: 'Shoulders', kind: 'hold', eachSide: true, cue: 'Bring one arm across your chest and hug it in with the other. Keep that shoulder down.',
+    pose: { legs: [[[93, 118], [84, 178]], [[107, 118], [116, 178]]], torso: [[100, 66], [100, 114]], arms: [[[88, 62], [62, 100], [72, 72]], [[112, 64], [76, 78], [34, 78]]], feel: [[[114, 65], [82, 77]]], head: [100, 30] } },
 ];
 
 const byId = new Map(MOBILITY_MOVES.map((move) => [move.id, move]));
