@@ -15,6 +15,7 @@ import { PlanRun } from "../../../src/plans/coaching";
 import { PlanDecision, TrainingPlan } from "../../../src/plans/model";
 import { useApp } from "../../../src/context/AppContext";
 import { useTheme } from "../../../src/theme";
+import { targetLabel } from "../../../src/training/recommendation";
 export default function PlanRecommendation() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -119,7 +120,7 @@ export default function PlanRecommendation() {
                 </Text>
                 {day.exercises.map((e) => (
                   <Text key={e.exerciseId} style={{ color: t.text }}>
-                    {e.name} · {e.setCount} sets
+                    {e.name} · {e.setCount} sets{targetLabel(e.target)}
                   </Text>
                 ))}
                 <Text style={{ color: t.secondary }}>{day.rationale}</Text>

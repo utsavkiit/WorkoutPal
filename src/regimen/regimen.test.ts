@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RegimenDetails, RegimenVersion, cleanRegimen, formatRegimen, isDueOn, nutrientFromDose, regimenErrors, regimenHistory, regimenOn, supplementMicros } from './regimen';
+import { RegimenDetails, RegimenVersion, cleanRegimen, formatRegimen, isDueOn, nutrientFromDose, regimenErrors, regimenHistory, regimenOn, supplementMacros, supplementMicros } from './regimen';
 
-const details = (over: Partial<RegimenDetails> = {}): RegimenDetails => ({ kind: 'supplement', name: 'Vitamin D', doseAmount: 1, doseUnit: 'softgel', frequency: 'daily', timesPerDay: 1, weekdays: [], intervalDays: null, note: null, nutrients: { vitaminDMcg: 25 }, ...over });
+const details = (over: Partial<RegimenDetails> = {}): RegimenDetails => ({ kind: 'supplement', name: 'Vitamin D', doseAmount: 1, doseUnit: 'softgel', frequency: 'daily', timesPerDay: 1, weekdays: [], intervalDays: null, note: null, nutrients: { vitaminDMcg: 25 }, macros: {}, ...over });
 let n = 0;
 const version = (over: Partial<RegimenVersion> = {}): RegimenVersion => ({ ...details(), id: `v${++n}`, itemId: 'd', intervalFrom: null, active: true, validFrom: '2026-12-01', createdAt: '2026-12-01T00:00:00.000Z', ...over });
 
@@ -22,6 +22,15 @@ test('schedules decide which days count', () => {
   assert.deepEqual(['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-02'].map(day => isDueOn(interval, day)), [false, true, false, true]);
   assert.equal(isDueOn(version({ frequency: 'as_needed' }), '2026-12-25'), false, 'as-needed is never assumed taken');
   assert.deepEqual(supplementMicros([version({ kind: 'medication' })], '2026-12-25'), {});
+});
+
+test('calories and macros count on scheduled days, for supplements only', () => {
+  const macros = { calories: 120, proteinG: 24 };
+  const versions = [version({ itemId: 'whey', macros, timesPerDay: 2, frequency: 'weekdays', weekdays: [5] }), version({ itemId: 'pill', kind: 'medication', macros })];
+  assert.deepEqual(supplementMacros(versions, '2026-12-25'), { calories: 240, proteinG: 48, carbsG: 0, fatG: 0 });
+  assert.deepEqual(supplementMacros(versions, '2026-12-26'), { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 });
+  assert.equal(regimenErrors(details({ macros: { calories: -1, proteinG: NaN } })).length, 2);
+  assert.deepEqual(cleanRegimen(details({ kind: 'medication', macros })).macros, {});
 });
 
 test('descriptions read naturally', () => {

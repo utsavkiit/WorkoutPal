@@ -1,10 +1,19 @@
-import type { ExerciseType, Routine, WorkoutSession } from "../types";
+import type { ExerciseType, Routine, WeightUnit, WorkoutSession } from "../types";
+import { validTarget } from "./coaching";
 
+/** What the coach wants from each working set. `weight` is null for bodyweight
+ * work and for exercises without logged sets to base a weight on. */
+export interface SetTarget {
+  reps: { min: number; max: number };
+  weight: { min: number; max: number; unit: WeightUnit } | null;
+}
 export interface PlanExercise {
   exerciseId: string;
   name: string;
   type: ExerciseType;
   setCount: number;
+  /** Absent in manual plans and in coach plans made before prompt v3. */
+  target?: SetTarget;
 }
 export interface PlanDay {
   id: string;
@@ -81,10 +90,15 @@ export function nextWeek(start: string) {
   date.setUTCDate(date.getUTCDate() + 7);
   return date.toISOString().slice(0, 10);
 }
-export function selectPlan(
-  plans: TrainingPlan[],
+/** What decides which weekly plan is in force. Shared by training and mobility plans. */
+export type WeeklyVersion = Pick<
+  TrainingPlan,
+  "id" | "timezone" | "effectiveWeek" | "createdAt"
+>;
+export function selectPlan<Plan extends WeeklyVersion>(
+  plans: Plan[],
   at = new Date(),
-): TrainingPlan | null {
+): Plan | null {
   return (
     plans
       .filter((p) => p.effectiveWeek <= weekStart(at, p.timezone))
@@ -187,6 +201,20 @@ export function planProgress(
     unmatchedSessions,
   };
 }
+/** Coach targets by exercise. The day being trained wins; an exercise that is
+ * only planned on another day uses the first day that has it. */
+export function planTargets(
+  plan: TrainingPlan,
+  dayId?: string,
+): Record<string, SetTarget> {
+  const targets: Record<string, SetTarget> = {};
+  const days = [...plan.days].sort(
+    (a, b) => Number(b.id === dayId) - Number(a.id === dayId),
+  );
+  for (const e of days.flatMap((day) => day.exercises))
+    if (e.target) targets[e.exerciseId] ??= e.target;
+  return targets;
+}
 export function dayFromRoutine(routine: Routine, id: string): PlanDay {
   return {
     id,
@@ -255,7 +283,8 @@ export function validatePlan(plan: unknown): asserts plan is TrainingPlan {
         !["weighted", "bodyweight"].includes(e.type) ||
         !Number.isInteger(e.setCount) ||
         e.setCount < 1 ||
-        e.setCount > 10
+        e.setCount > 10 ||
+        (e.target !== undefined && !validTarget(e.target, e.type))
       )
         throw new Error("Invalid planned exercise.");
   }

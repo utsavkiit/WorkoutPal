@@ -4,7 +4,7 @@ The **Food** tab replaced the Coach tab. Coach reviews and recommendations open 
 
 ## Behaviour
 
-- Day view (`app/(tabs)/food.tsx`): previous/next day, calorie and macro totals, four meals, delete with Undo.
+- Day view (`app/(tabs)/food.tsx`): previous/next day, calorie and macro totals, four meals, delete with Undo. Each meal with food in it collapses and expands on its own; meals start expanded, and the choice lasts until the app is closed.
 - Add flow (`app/food/add.tsx`, modal): search, recents, **All foods / US brands / My foods**, log by servings or grams, create a custom food.
 - Custom foods can be deleted (soft-archived). Entries already logged keep their own snapshot of name, serving and nutrients, so editing or removing a food never rewrites history.
 - Every log has a calorie confidence: **High** (labelled or weighed), **Medium** (restaurant) or **Low** (a friend's place). It belongs to the log, not the food, because the same dish can be weighed at home or guessed at when eating out. High is preselected. Each logged food shows signal bars with the level; tap them to change it.
@@ -36,10 +36,10 @@ Progress → Weekly review has a **Daily nutrition goals** card (also shown on e
 
 ## Medications and supplements
 
-Food → **Medications and supplements** (also on Progress) lists what the user takes. Each item is added once with a dose and a frequency, then assumed taken until it is changed or stopped. There is no daily logging and no reminder.
+The Food tab has a **Supplements** section after the meals, filled in with whatever is scheduled that day, and a separate **Medications** row that opens the full list (also on Progress). Each item is added once with a dose and a frequency, then assumed taken until it is changed or stopped. There is no daily logging and no reminder.
 
 - Frequency is every day, certain weekdays, every few days (counted from the day it was added, or restarted), or as needed, with times a day for all but the last.
-- Supplements can list the nutrients in one dose. They count toward the Food tab's vitamin and mineral totals on scheduled days up to today, labelled "from supplements". As-needed items and medications never count. A supplement also logged as a food would count twice.
+- Supplements can list the calories, macros and nutrients in one dose. They count toward the daily totals on Food and Today on scheduled days up to today. As-needed items and medications never count. A supplement also logged as a food would count twice.
 - Tapping a nutrient lists the foods it came from, with supplements as one line, so the shares add up.
 - When the name is a single tracked vitamin or mineral, the form offers to use the dose as the nutrient amount.
 - Items live in `user_regimen` (`src/data/regimenStore.ts`), **temporal and append-only** like goals. A change can be backdated, but not to before the item's previous change. Past days keep the version they had.

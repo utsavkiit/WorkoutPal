@@ -84,6 +84,14 @@ Deletion tombstones are reconciled before pushing the outbox and block server
 resurrection by stale devices. Concurrent conflicting adoptions fail explicitly
 rather than overwriting an immutable decision.
 
+### Mobility plans and sessions
+
+`src/mobility/catalog.ts` lists every stretch (`hold`) and drill (`reps`) with its cue and picture. Pictures are joint coordinates drawn with plain views, so there are no image files. Supabase `mobility_moves` holds the same ids; a unit test compares the two, so a new move needs both.
+
+Weekly plans are written to Supabase `mobility_plans` by an outside agent (Utsav uses ChatGPT). They never go through `coach-plan`, and the app only pulls them. Rows are immutable, and `validate_mobility_plan` refuses one the app could not show. The newest plan whose Monday has come applies, the same rule as training plans (`selectPlan`). A pulled plan that names an unknown move is kept but skipped with a warning.
+
+A session in progress is one row in SQLite `mobility_run`, rewritten after each step and never synced. Saving writes `mobility_sessions` and its outbox item in one transaction. `moves` holds the planned dose, `completedSets` and each completed hold or set. Deleting sets `deleted_at`. On pull the newer `updated_at` wins, and a pending local change is kept. Mobility never creates a `workout_sessions` row, so weekly training attendance and coaching metrics are unaffected. The in-app coach does not read mobility. Validate with `supabase/tests/mobility.sql` (rollback-only).
+
 `coach-plan` generates a whole-plan proposal from a bounded snapshot of current
 goals, preferences, catalog, recent completed workouts (including this week),
 consented check-ins and memories, prior feedback, and the current plan. It checks
@@ -99,7 +107,12 @@ requested and returned model identifiers, SDK parameters, deployment version,
 wire request, provider response, usage, validation errors, and failure state.
 Prompt v2 retains every captured workout and completed set while omitting
 redundant set IDs and timestamps from model messages; the full evidence remains
-in the immutable input snapshot. Raw request/response capture is explicitly
+in the immutable input snapshot. Prompt v3 asks for a rep and weight target per
+exercise. The server requires targets on new v3 runs only, so stored runs, retries
+and replays of older prompts still validate. A weight target needs logged sets of
+that exercise and may not exceed 1.5 times the heaviest one, which also catches
+mixed-up units. Targets live inside the existing plan JSON, so they need no
+database migration. Raw request/response capture is explicitly
 enabled in AI SDK 7.
 This generation path uses no tools; its tool schemas and calls are explicitly
 empty. Provider aliases may move and immutable model weight versions may be
@@ -196,6 +209,30 @@ accessible "New insights available" control applies them on explicit activation
 or pull-to-refresh. Feed failures, lack of sign-in, and an empty feed never block
 training. A brand-new user sees the Start action plus one onboarding panel rather
 than several stacked empty cards.
+
+## Workout logging
+
+`/workout` fills each open set with a recommended weight and rep count and shows
+the range below each box. The ranges are the coach's: each exercise in a coach
+plan carries an optional `target` with a rep range and, when the exercise has
+logged sets, a weight range and unit. `getWorkoutTargets` reads them from the plan
+and day the workout was started from, or from the current plan for any other
+workout, and they apply for as long as that plan is current.
+`src/training/recommendation.ts` picks the starting values inside those ranges
+from the completed sets of the last three finished workouts with that exercise
+(`listExerciseHistory`): one step heavier once every set reached the top of the
+coach's rep range, otherwise one more rep, and never outside the coach's weights.
+
+Manual plans, coach plans made before prompt v3, and exercises outside the plan
+have no target, so the logged sets supply the ranges too. Reps then use the band
+the user usually trains in (1–3, 4–6, 7–9, 10–12, 13–15, 16–20). When every set at
+a weight reached the top of the band, the next workout is one step heavier at the
+bottom of it; below the band, the weight stays and the range offers a step down.
+Without history there is a rep range of 8–12 and no weight. The line under the
+exercise name says which source is in use. Recommendations are display defaults: nothing is
+stored or synced until the user changes a value or completes the set, and a
+failed history or plan read leaves logging usable. Each exercise's Progress link charts
+its best set in the last six workouts from the same history.
 
 ## Theme
 

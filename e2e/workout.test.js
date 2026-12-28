@@ -8,6 +8,17 @@ function pendingFoodWrites() {
   return JSON.parse(rows || '[]');
 }
 
+// Mobility plans are written outside the app, so put one where a sync would. Signed out, plans belong to ''.
+function saveMobilityPlan() {
+  const id = '93000000-0000-4000-8000-000000000001';
+  const plan = { version: 1, id, name: 'Hips week', rationale: '', timezone: 'America/New_York', effectiveWeek: '2026-12-21', createdAt: '2026-12-21T12:00:00.000Z', sessions: [
+    { id: 's1', name: 'Hips and back', moves: [{ moveId: 'deep-squat-hold', sets: 1, seconds: 5 }, { moveId: 'cat-cow', sets: 2, reps: 10 }] },
+    { id: 's2', name: 'Ankles', moves: [{ moveId: 'calf-stretch', sets: 1, seconds: 45 }] },
+  ] };
+  const container = execFileSync('xcrun', ['simctl', 'get_app_container', device.id, 'com.utsavmehta.workoutpal', 'data'], { encoding: 'utf8' }).trim();
+  execFileSync('sqlite3', [path.join(container, 'Documents/SQLite/workoutpal.db'), `INSERT INTO mobility_plans VALUES ('${id}','','${JSON.stringify(plan)}')`]);
+}
+
 const visible = async (target) => waitFor(target).toBeVisible().withTimeout(15000);
 
 async function launch() {
@@ -66,6 +77,54 @@ describe('Local workout persistence', () => {
     await expect(element(by.id('resume-workout'))).not.toExist();
     await openHistory();
     await assertLoggedSet();
+  });
+
+  it('fills in recommended reps and weight from the last workout and charts progress', async () => {
+    const start = async () => {
+      await element(by.id('tab-today')).tap();
+      await element(by.text('Start an empty workout')).tap();
+      await element(by.text('Add exercise')).tap();
+      await element(by.id('exercise-search')).replaceText('Barbell Bench Press');
+      await element(by.label('Select Barbell Bench Press')).tap();
+      await visible(element(by.label('Set 1 weight')));
+    };
+    await start();
+    // Nothing logged yet: a rep range, but no invented weight to complete by accident.
+    await expect(element(by.label('Set 1 reps'))).toHaveText('8');
+    await expect(element(by.text('8–12 reps')).atIndex(0)).toBeVisible();
+    await element(by.label('Complete set')).atIndex(0).tap();
+    await visible(element(by.text('Enter weight and reps first')));
+    await element(by.text('OK')).tap();
+    await element(by.label('Progress for Barbell Bench Press')).tap();
+    await visible(element(by.id('progress-empty-Barbell Bench Press')));
+    await element(by.label('Progress for Barbell Bench Press')).tap();
+    await element(by.label('Set 1 weight')).replaceText('130');
+    await element(by.label('Set 1 more weight')).tap();
+    await expect(element(by.label('Set 1 weight'))).toHaveText('135');
+    await element(by.label('Set 1 more reps')).tap();
+    await element(by.label('Set 1 more reps')).tap();
+    await element(by.label('Set 1 fewer reps')).tap();
+    await expect(element(by.label('Set 1 reps'))).toHaveText('9');
+    // A stepped value is saved before the set is completed.
+    await device.terminateApp();
+    await launch();
+    await element(by.id('resume-workout')).tap();
+    await visible(element(by.label('Set 1 weight')));
+    await expect(element(by.label('Set 1 weight'))).toHaveText('135');
+    await expect(element(by.label('Set 1 reps'))).toHaveText('9');
+    await element(by.label('Complete set')).atIndex(0).tap();
+    await element(by.text('Skip')).tap();
+    await element(by.id('finish-workout')).tap();
+    await visible(element(by.id('screen-progress-title')));
+
+    // The top of the 7 to 9 range was reached, so the next workout is one step heavier.
+    await start();
+    await expect(element(by.label('Set 1 weight'))).toHaveText('140');
+    await expect(element(by.label('Set 1 reps'))).toHaveText('7');
+    await expect(element(by.text('135–140 lb')).atIndex(0)).toBeVisible();
+    await expect(element(by.text('7–9 reps')).atIndex(0)).toBeVisible();
+    await element(by.label('Progress for Barbell Bench Press')).tap();
+    await visible(element(by.id('progress-chart-Barbell Bench Press')));
   });
 
   it('recovers an active workout and saves history corrections across restart', async () => {
@@ -137,8 +196,13 @@ describe('Local workout persistence', () => {
     await visible(element(by.text('Open Plan')));
     await element(by.text('Open Plan')).tap();
     await visible(element(by.text('0 of 3 workouts completed this week')));
+    await expect(element(by.text('Barbell Bench Press · 1 sets · 5–7 reps')).atIndex(0)).toBeVisible();
     await element(by.id('start-plan-day-1')).tap();
     await visible(element(by.label('Set 1 weight')));
+    // The coach's rep range fills the box. The fixture has no logged sets, so it has no weight.
+    await expect(element(by.text("Weighted · Coach's reps"))).toBeVisible();
+    await expect(element(by.label('Set 1 reps'))).toHaveText('5');
+    await expect(element(by.text('5–7 reps'))).toBeVisible();
     await device.terminateApp();
     await launch();
     await element(by.id('resume-workout')).tap();
@@ -317,6 +381,49 @@ describe('Local workout persistence', () => {
     await expect(element(by.text('Quick Workout'))).toBeVisible();
   });
 
+  it('runs a mobility session across a restart, saves it, and keeps it apart from workouts', async () => {
+    await element(by.id('tab-train')).tap();
+    await element(by.id('train-mobility')).tap();
+    await visible(element(by.id('mobility-empty')));
+    await device.terminateApp();
+    saveMobilityPlan();
+    await launch();
+    await expect(element(by.id('next-mobility-name'))).toHaveText('Hips and back');
+    await element(by.id('start-next-mobility')).tap();
+    await visible(element(by.id('mobility-clock')));
+    // The hold counts itself down and moves on to the drill.
+    await visible(element(by.id('mobility-reps')));
+    await expect(element(by.id('mobility-step'))).toHaveText('Set 1 of 2');
+    await element(by.id('mobility-done')).tap();
+    await expect(element(by.id('mobility-step'))).toHaveText('Set 2 of 2');
+    await device.terminateApp();
+    await launch();
+    await expect(element(by.text('Resume mobility'))).toBeVisible();
+    await element(by.id('start-next-mobility')).tap();
+    await visible(element(by.id('mobility-reps')));
+    await expect(element(by.id('mobility-step'))).toHaveText('Set 2 of 2');
+    await element(by.id('mobility-skip')).tap();
+    await visible(element(by.id('mobility-summary')));
+    await expect(element(by.text('1 of 2 sets'))).toBeVisible();
+    await element(by.id('save-mobility')).tap();
+    await visible(element(by.id('screen-today-title')));
+    await waitFor(element(by.id('next-mobility-name'))).toHaveText('Ankles').withTimeout(15000);
+    await element(by.id('tab-train')).tap();
+    await element(by.id('train-mobility')).tap();
+    await visible(element(by.id('mobility-progress')));
+    await expect(element(by.id('mobility-progress'))).toHaveText('1 of 2 sessions completed this week');
+    await element(by.id('tab-progress')).tap();
+    await element(by.id('progress-strength')).tap();
+    await expect(element(by.label('Open history Hips and back'))).not.toExist();
+    await element(by.id('progress-mobility')).tap();
+    await element(by.label('Open history Hips and back')).tap();
+    await visible(element(by.id('delete-mobility')));
+    await element(by.id('delete-mobility')).tap();
+    await element(by.text('Delete')).tap();
+    await visible(element(by.id('screen-progress-title')));
+    await waitFor(element(by.label('Open history Hips and back'))).not.toExist().withTimeout(15000);
+  });
+
   it('has four tabs, with Settings on Today and Coach reviews, without chat, on Progress', async () => {
     for (const tab of ['today', 'train', 'food', 'progress']) await expect(element(by.id(`tab-${tab}`))).toBeVisible();
     await expect(element(by.id('tab-settings'))).not.toExist();
@@ -429,6 +536,7 @@ describe('Local workout persistence', () => {
 
   it('adds a supplement once, counts it every day after restart, then changes and stops it', async () => {
     await element(by.id('tab-food')).tap();
+    await waitFor(element(by.id('open-regimen'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(250, 'down');
     await element(by.id('open-regimen')).tap();
     await visible(element(by.id('regimen-empty')));
     await element(by.id('add-regimen')).tap();
@@ -439,20 +547,27 @@ describe('Local workout persistence', () => {
     await element(by.id('regimen-amount')).replaceText('15');
     await waitFor(element(by.id('regimen-use-dose'))).toBeVisible().whileElement(by.id('regimen-form')).scroll(250, 'down');
     await element(by.id('regimen-use-dose')).tap();
+    await element(by.id('regimen-nutrients-toggle')).tap();
+    await waitFor(element(by.id('regimen-calories'))).toBeVisible().whileElement(by.id('regimen-form')).scroll(150, 'down');
+    await element(by.id('regimen-calories')).replaceText('10');
     await element(by.id('save-regimen')).tap();
     await visible(element(by.id('regimen-Zinc')));
 
     await device.terminateApp();
     await launch();
+    await expect(element(by.id('today-calories'))).toHaveText('10');
     await element(by.id('tab-food')).tap();
     await visible(element(by.id('food-micros-toggle')));
+    await expect(element(by.id('food-total-calories'))).toHaveText('10 kcal');
     await element(by.id('food-micros-toggle')).tap();
     await visible(element(by.id('food-micros-zincMg')));
     await expect(element(by.id('food-micros-zincMg'))).toHaveText('15 mg');
     await element(by.id('food-micros-zincMg-row')).tap();
     await visible(element(by.id('food-micros-zincMg-source-supplements')));
     await element(by.id('food-micros-zincMg-row')).tap();
+    await waitFor(element(by.id('food-supplement-Zinc'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(250, 'down');
 
+    await waitFor(element(by.id('open-regimen'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(250, 'down');
     await element(by.id('open-regimen')).tap();
     await element(by.id('regimen-Zinc')).tap();
     await visible(element(by.id('regimen-amount')));
@@ -464,6 +579,44 @@ describe('Local workout persistence', () => {
     await element(by.id('stop-regimen')).tap();
     await element(by.id('stop-regimen')).tap();
     await visible(element(by.id('regimen-empty')));
+  });
+
+  it('collapses and expands one meal at a time without changing the totals', async () => {
+    const logBanana = async meal => {
+      await waitFor(element(by.id(`add-food-${meal}`))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
+      await element(by.id(`add-food-${meal}`)).tap();
+      await element(by.id('food-search')).replaceText('bananas raw');
+      await visible(element(by.label('Select Bananas, raw')));
+      await element(by.label('Select Bananas, raw')).tap();
+      await visible(element(by.id('log-food')));
+      await element(by.id('food-unit-grams')).tap();
+      await element(by.id('food-quantity')).replaceText('225');
+      await element(by.id('log-food')).tap();
+      await visible(element(by.id('screen-food-title')));
+    };
+    const rows = async count => {
+      const found = element(by.label('Delete Bananas, raw'));
+      if (count === 0) return expect(found).not.toExist();
+      // Detox ignores the index in existence checks, so count the matches. It lists `elements` only for several.
+      const matches = await found.getAttributes(); const shown = matches.elements ? matches.elements.length : 1;
+      if (shown !== count) throw new Error(`Expected ${count} logged foods to show, found ${shown}`);
+    };
+    await element(by.id('tab-food')).tap();
+    await expect(element(by.id('meal-toggle-breakfast'))).not.toExist();
+    await logBanana('breakfast');
+    await logBanana('lunch');
+    await rows(2);
+
+    await waitFor(element(by.id('meal-toggle-breakfast'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
+    await element(by.id('meal-toggle-breakfast')).tap();
+    await rows(1);
+    await expect(element(by.label('Breakfast, 1 food, 200 calories'))).toExist();
+    await expect(element(by.id('food-total-calories'))).toHaveText('401 kcal');
+    await waitFor(element(by.id('meal-toggle-lunch'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
+    await element(by.id('meal-toggle-lunch')).tap();
+    await rows(0);
+    await element(by.id('meal-toggle-breakfast')).tap();
+    await rows(1);
   });
 
   it('creates a custom food, validates input, logs it, and finds it under My foods after restart', async () => {

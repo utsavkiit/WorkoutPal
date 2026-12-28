@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { isDayKey } from '../nutrition/food';
 import { MICRONUTRIENTS, microsFromColumns } from '../nutrition/micros';
-import { Frequency, RegimenDetails, RegimenKind, RegimenVersion, cleanRegimen, compareVersions, regimenErrors, sameRegimen } from '../regimen/regimen';
+import { Frequency, MACRO_FIELDS, RegimenDetails, RegimenKind, RegimenVersion, cleanRegimen, compareVersions, regimenErrors, sameRegimen } from '../regimen/regimen';
 
 type DB = Pick<SQLiteDatabase, 'runAsync' | 'getAllAsync' | 'getFirstAsync'>;
 
@@ -35,7 +35,8 @@ const COLUMNS = ['id', 'owner_id', 'item_id', 'kind', 'name', 'dose_amount', 'do
 const fromLocal = (row: LocalRow): UserRegimenRow => ({ ...row, weekdays: JSON.parse(row.weekdays), nutrients: JSON.parse(row.nutrients), active: !!row.active });
 const toVersion = (row: UserRegimenRow): RegimenVersion => ({
   id: row.id, itemId: row.item_id, kind: row.kind, name: row.name, doseAmount: row.dose_amount, doseUnit: row.dose_unit, frequency: row.frequency, timesPerDay: row.times_per_day,
-  weekdays: row.weekdays, intervalDays: row.interval_days, intervalFrom: row.interval_from, note: row.note, nutrients: microsFromColumns(row.nutrients), active: row.active, validFrom: row.valid_from, createdAt: row.created_at,
+  weekdays: row.weekdays, intervalDays: row.interval_days, intervalFrom: row.interval_from, note: row.note, nutrients: microsFromColumns(row.nutrients),
+  macros: Object.fromEntries(MACRO_FIELDS.flatMap(({ key, column }) => (typeof row.nutrients[column] === 'number' ? [[key, row.nutrients[column]]] : []))), active: row.active, validFrom: row.valid_from, createdAt: row.created_at,
 });
 
 async function insert(db: DB, row: UserRegimenRow): Promise<void> {
@@ -68,7 +69,7 @@ export async function saveRegimenChange(db: DB, change: RegimenChange, { today, 
     frequency: next.frequency, times_per_day: next.timesPerDay, weekdays: next.weekdays, interval_days: next.intervalDays,
     // Editing the dose or note must not move an every-few-days schedule.
     interval_from: next.frequency !== 'interval' ? null : keepsRhythm ? previous.intervalFrom ?? previous.validFrom : change.from,
-    note: next.note, nutrients: Object.fromEntries(MICRONUTRIENTS.flatMap(({ key, column }) => { const amount = next.nutrients[key]; return amount === undefined ? [] : [[column, amount]]; })),
+    note: next.note, nutrients: Object.fromEntries([...MACRO_FIELDS.map(({ key, column }) => [column, next.macros[key]] as const), ...MICRONUTRIENTS.map(({ key, column }) => [column, next.nutrients[key]] as const)].filter((pair): pair is readonly [string, number] => pair[1] !== undefined)),
     active: change.active, valid_from: change.from,
     // Strictly later than the row it supersedes, even if the clock moved back.
     created_at: new Date(Math.max(Date.parse(at), previous ? Date.parse(previous.createdAt) + 1 : 0)).toISOString(),

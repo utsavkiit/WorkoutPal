@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { HomeWeeklyStrip } from '../../src/components/HomeWeeklyStrip';
 import { HomeWorkoutAction } from '../../src/components/HomeWorkoutAction';
+import { NextMobility } from '../../src/components/NextMobility';
 import { Text } from '../../src/components/Text';
 import { TodayFood } from '../../src/components/TodayFood';
 import { Card, IconButton, ListRow, Screen, ScreenTitle } from '../../src/components/ui';
@@ -31,6 +32,7 @@ export default function TodayScreen() {
     <ScrollView testID="today-scroll" contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.accent} />}>
       <ScreenTitle testID="screen-today-title" title={new Date().toLocaleDateString(undefined, { weekday: 'long' })} right={<IconButton testID="open-settings" icon="options-outline" label="Settings" onPress={() => router.push('/settings')} />} />
       <HomeWorkoutAction />
+      <NextMobility />
       {firstUse
         ? <Card style={styles.welcome}><Text style={[styles.welcomeTitle, { color: t.text }]}>Welcome to WorkoutPal</Text><Text style={[styles.welcomeBody, { color: t.secondary }]}>Start your first workout above, or plan a week in Train. Each planned day you finish loads a plate on your bar.</Text></Card>
         : <HomeWeeklyStrip />}

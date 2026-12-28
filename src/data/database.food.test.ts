@@ -225,10 +225,10 @@ test('a medication or supplement is stored once, keeps its history, and survives
   raw.exec('DELETE FROM outbox');
   db.setFoodSessionOwner(null);
   const today = '2026-12-27';
-  const change = (over = {}) => ({ itemId: null as string | null, active: true, from: '2026-12-01', kind: 'supplement' as const, name: 'Vitamin D', doseAmount: 1000, doseUnit: 'IU', frequency: 'interval' as const, timesPerDay: 1, weekdays: [], intervalDays: 3, note: null, nutrients: { vitaminDMcg: 25 }, ...over });
+  const change = (over = {}) => ({ itemId: null as string | null, active: true, from: '2026-12-01', kind: 'supplement' as const, name: 'Vitamin D', doseAmount: 1000, doseUnit: 'IU', frequency: 'interval' as const, timesPerDay: 1, weekdays: [], intervalDays: 3, note: null, nutrients: { vitaminDMcg: 25 }, macros: { calories: 9 }, ...over });
   await db.saveRegimen(change(), today);
   const [first] = await db.listRegimen(); const itemId = first.itemId;
-  assert.deepEqual([first.nutrients, first.intervalFrom, outboxCount()], [{ vitaminDMcg: 25 }, '2026-12-01', 1]);
+  assert.deepEqual([first.nutrients, first.macros, first.intervalFrom, outboxCount()], [{ vitaminDMcg: 25 }, { calories: 9 }, '2026-12-01', 1]);
   await db.saveRegimen(change({ itemId, from: today }), today);
   assert.equal((await db.listRegimen()).length, 1, 'saving without a change adds nothing');
 
@@ -249,7 +249,7 @@ test('a medication or supplement is stored once, keeps its history, and survives
   // Items added before signing in are claimed with their queued rows.
   await db.attachLocalOwner('user-1');
   const queued = (await db.getOutbox('user-1')).filter(p => p.entity === 'user_regimen').map(p => JSON.parse(p.payload));
-  assert.deepEqual([queued.length, queued[0].weekdays, queued[0].nutrients, queued[0].active], [3, [], { vitamin_d_mcg: 25 }, true]);
+  assert.deepEqual([queued.length, queued[0].weekdays, queued[0].nutrients, queued[0].active], [3, [], { calories: 9, vitamin_d_mcg: 25 }, true]);
   assert.ok(queued.every(p => p.owner_id === 'user-1'));
   assert.equal((await db.getOutbox('other')).filter(p => p.entity === 'user_regimen').length, 0);
 

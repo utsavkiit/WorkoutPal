@@ -6,20 +6,21 @@ import { Text, TextInput } from '../../src/components/Text';
 import { Card, IconButton, Loading, PrimaryButton, Screen, ScreenTitle } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
 import { listRegimen, saveRegimen } from '../../src/data/database';
-import { localDayKey, parseNumberField, parseOptionalField } from '../../src/nutrition/food';
+import { Macros, localDayKey, parseNumberField, parseOptionalField } from '../../src/nutrition/food';
 import { MICRONUTRIENTS, MICRO_GROUP_LABELS, MicroGroup, MicroKey, formatMicro } from '../../src/nutrition/micros';
-import { DOSE_UNITS, FREQUENCIES, FREQUENCY_LABELS, KIND_LABELS, REGIMEN_KINDS, RegimenDetails, RegimenKind, Frequency, RegimenPeriod, RegimenVersion, WEEKDAY_LABELS, formatRegimen, nutrientFromDose, regimenErrors, regimenHistory, regimenOn } from '../../src/regimen/regimen';
+import { DOSE_UNITS, MACRO_FIELDS, FREQUENCIES, FREQUENCY_LABELS, KIND_LABELS, REGIMEN_KINDS, RegimenDetails, RegimenKind, Frequency, RegimenPeriod, RegimenVersion, WEEKDAY_LABELS, formatRegimen, nutrientFromDose, regimenErrors, regimenHistory, regimenOn } from '../../src/regimen/regimen';
 import { useTheme } from '../../src/theme';
 
-interface Form { kind: RegimenKind; name: string; amount: string; unit: string; frequency: Frequency; times: string; weekdays: number[]; interval: string; note: string; from: string; nutrients: Partial<Record<MicroKey, string>> }
+interface Form { kind: RegimenKind; name: string; amount: string; unit: string; frequency: Frequency; times: string; weekdays: number[]; interval: string; note: string; from: string; nutrients: Partial<Record<MicroKey | keyof Macros, string>> }
 
 const emptyForm = (): Form => ({ kind: 'supplement', name: '', amount: '', unit: 'mg', frequency: 'daily', times: '1', weekdays: [], interval: '2', note: '', from: localDayKey(), nutrients: {} });
 const formFrom = (item: RegimenVersion): Form => ({
   kind: item.kind, name: item.name, amount: String(item.doseAmount), unit: item.doseUnit, frequency: item.frequency, times: String(item.timesPerDay), weekdays: item.weekdays, interval: String(item.intervalDays ?? 2), note: item.note ?? '', from: localDayKey(),
-  nutrients: Object.fromEntries(MICRONUTRIENTS.flatMap(({ key }) => (item.nutrients[key] === undefined ? [] : [[key, String(item.nutrients[key])]]))),
+  nutrients: Object.fromEntries(Object.entries({ ...item.macros, ...item.nutrients }).map(([key, amount]) => [key, String(amount)])),
 });
 function parse(form: Form): RegimenDetails {
-  const details: RegimenDetails = { kind: form.kind, name: form.name, doseAmount: parseNumberField(form.amount), doseUnit: form.unit, frequency: form.frequency, timesPerDay: parseNumberField(form.times), weekdays: form.weekdays, intervalDays: parseNumberField(form.interval), note: form.note, nutrients: {} };
+  const details: RegimenDetails = { kind: form.kind, name: form.name, doseAmount: parseNumberField(form.amount), doseUnit: form.unit, frequency: form.frequency, timesPerDay: parseNumberField(form.times), weekdays: form.weekdays, intervalDays: parseNumberField(form.interval), note: form.note, nutrients: {}, macros: {} };
+  for (const { key } of MACRO_FIELDS) { const value = parseOptionalField(form.nutrients[key] ?? ''); if (value !== undefined) details.macros[key] = value; }
   for (const { key } of MICRONUTRIENTS) { const value = parseOptionalField(form.nutrients[key] ?? ''); if (value !== undefined) details.nutrients[key] = value; }
   return details;
 }
@@ -42,7 +43,7 @@ export default function RegimenItemScreen() {
   if (!form) return <Loading />;
 
   const set = (change: Partial<Form>) => { setError(null); setConfirmStop(false); setForm(current => current && { ...current, ...change }); };
-  const details = parse(form); const shortcut = form.kind === 'supplement' ? nutrientFromDose(details) : null; const listed = Object.keys(details.nutrients).length;
+  const details = parse(form); const shortcut = form.kind === 'supplement' ? nutrientFromDose(details) : null; const listed = Object.keys(details.nutrients).length + Object.keys(details.macros).length;
   const missing = itemId !== null && !saved;
   const store = async (change: RegimenDetails, active: boolean) => {
     const errors = regimenErrors(change);
@@ -57,6 +58,10 @@ export default function RegimenItemScreen() {
   const input = [styles.input, { color: t.text, backgroundColor: t.input }];
   const label = (text: string) => <Text style={[styles.label, { color: t.text }]}>{text}</Text>;
   const chip = (key: string, text: string, selected: boolean, onPress: () => void) => <Pressable key={key} testID={`regimen-${key}`} accessibilityRole="button" accessibilityLabel={text} accessibilityState={{ selected }} onPress={onPress} style={[styles.chip, { backgroundColor: selected ? t.accent : t.elevated }]}><Text style={{ color: selected ? t.onAccent : t.text, fontWeight: '700' }}>{text}</Text></Pressable>;
+  const nutrientField = ({ key, label: name, unit }: { key: MicroKey | keyof Macros; label: string; unit: string }) => <View key={key} style={styles.inline}>
+    <Text style={[styles.inlineLabel, { color: t.text }]}>{name} ({unit})</Text>
+    <TextInput testID={`regimen-${key}`} accessibilityLabel={`${name} in ${unit}`} value={form.nutrients[key] ?? ''} onChangeText={value => set({ nutrients: { ...form.nutrients, [key]: value } })} keyboardType="decimal-pad" style={[input, styles.short]} />
+  </View>;
   return <Screen>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView testID="regimen-form" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
@@ -80,16 +85,14 @@ export default function RegimenItemScreen() {
           <TextInput testID="regimen-note" accessibilityLabel="Note" value={form.note} onChangeText={note => set({ note })} placeholder="e.g. With breakfast" placeholderTextColor={t.secondary} style={input} />
           {form.kind === 'supplement' && <>
             <Pressable testID="regimen-nutrients-toggle" accessibilityRole="button" accessibilityLabel="Nutrients in each dose, optional" accessibilityState={{ expanded: showNutrients }} onPress={() => setShowNutrients(value => !value)} style={styles.toggle}>
-              <View style={{ flex: 1 }}><Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>Nutrients in each dose (optional)</Text><Text testID="regimen-nutrients-count" style={[styles.small, { color: t.secondary }]}>{listed ? `${listed} added to your Food totals` : 'Adds them to your vitamin and mineral totals'}</Text></View>
+              <View style={{ flex: 1 }}><Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>Nutrients in each dose (optional)</Text><Text testID="regimen-nutrients-count" style={[styles.small, { color: t.secondary }]}>{listed ? `${listed} added to your Food totals` : 'Calories, protein, vitamins and more for your daily totals'}</Text></View>
               <Ionicons name={showNutrients ? 'chevron-up' : 'chevron-down'} size={22} color={t.secondary} />
             </Pressable>
             {shortcut && details.nutrients[shortcut.nutrient.key] !== shortcut.amount && <PrimaryButton testID="regimen-use-dose" kind="secondary" title={`Count as ${formatMicro(shortcut.amount)} ${shortcut.nutrient.unit} of ${shortcut.nutrient.label.toLowerCase().replace(/\b[a-z]\d*$/, letter => letter.toUpperCase())}`} onPress={() => set({ nutrients: { ...form.nutrients, [shortcut.nutrient.key]: String(shortcut.amount) } })} />}
+            {showNutrients && <View style={styles.group}>{label('Calories and macros')}{MACRO_FIELDS.map(nutrientField)}</View>}
             {showNutrients && (Object.keys(MICRO_GROUP_LABELS) as MicroGroup[]).map(group => <View key={group} style={styles.group}>
               <Text style={[styles.label, { color: t.text }]}>{MICRO_GROUP_LABELS[group]}</Text>
-              {MICRONUTRIENTS.filter(nutrient => nutrient.group === group).map(({ key, label: name, unit }) => <View key={key} style={styles.inline}>
-                <Text style={[styles.inlineLabel, { color: t.text }]}>{name} ({unit})</Text>
-                <TextInput testID={`regimen-${key}`} accessibilityLabel={`${name} in ${unit}`} value={form.nutrients[key] ?? ''} onChangeText={value => set({ nutrients: { ...form.nutrients, [key]: value } })} keyboardType="decimal-pad" style={[input, styles.short]} />
-              </View>)}
+              {MICRONUTRIENTS.filter(nutrient => nutrient.group === group).map(nutrientField)}
             </View>)}
           </>}
           {history.length > 0 && <>

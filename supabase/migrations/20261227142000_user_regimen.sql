@@ -28,7 +28,7 @@ comment on column public.user_regimen.dose_amount is 'Amount in one dose, in dos
 comment on column public.user_regimen.times_per_day is 'Doses on each day it is taken. Not meaningful for as_needed.';
 comment on column public.user_regimen.weekdays is '0 is Sunday. Only for frequency weekdays.';
 comment on column public.user_regimen.interval_from is 'Day an every-interval_days schedule counts from.';
-comment on column public.user_regimen.nutrients is 'Nutrients in one dose, keyed by the food_log_entries nutrient columns. Supplements only; a missing key is unknown, not zero.';
+comment on column public.user_regimen.nutrients is 'Nutrients in one dose, keyed by the food_log_entries columns, including calories, protein_g, carbs_g and fat_g. Supplements only; a missing key is unknown, not zero.';
 comment on column public.user_regimen.active is 'False means the item was stopped from valid_from.';
 create index user_regimen_item on public.user_regimen(owner_id, item_id, valid_from, created_at);
 alter table public.user_regimen enable row level security;

@@ -31,7 +31,7 @@ const client = {
     getOutbox: async (owner: string) => queue.filter(i => JSON.parse(i.payload).owner_id === owner).slice(0, 50),
     completeOutbox: async (id: string) => { queue = queue.filter(i => i.id !== id); },
     failOutbox: async (id: string) => { queue.find(i => i.id === id).attempts++; },
-    mergeFoodRemoteData: async (...args: any[]) => { merged.push(args); }, mergeUserGoals: async () => {}, mergeUserRegimen: async () => {},
+    mergeFoodRemoteData: async (...args: any[]) => { merged.push(args); }, mergeUserGoals: async () => {}, mergeUserRegimen: async () => {}, mergeMobility: async () => {},
   },
 };
 registerHooks({
@@ -75,6 +75,15 @@ test('goals and regimen upload as inserts, so a replay never needs permission to
   queue = ['owner', 'other'].map(owner => ({ id: `regimen-${owner}`, entity_id: owner, entity: 'user_regimen', operation: 'insert', attempts: 0, payload: JSON.stringify({ id: owner, owner_id: owner }) }));
   assert.equal(await pushPending({ user: { id: 'owner' } } as any), 'idle');
   assert.deepEqual(uploaded.slice(before + 1).map(u => [u.table, u.payload.id, u.options.ignoreDuplicates]), [['user_regimen', 'owner', true]]);
+});
+
+test('mobility sessions upload to their own table, and another account\'s stay queued', async () => {
+  const { pushPending } = await import('./sync');
+  const before = uploaded.length;
+  queue = ['owner', 'other'].map(owner => ({ id: `mobility-${owner}`, entity_id: owner, entity: 'mobility_session', operation: 'snapshot', attempts: 0, payload: JSON.stringify({ id: owner, owner_id: owner, moves: [] }) }));
+  assert.equal(await pushPending({ user: { id: 'owner' } } as any), 'idle');
+  assert.deepEqual(uploaded.slice(before).map(u => [u.table, u.payload.id, u.options.onConflict]), [['mobility_sessions', 'owner', 'id']]);
+  assert.equal(queue.length, 1);
 });
 
 test('food history pull paginates and propagates page failures without a partial merge', async () => {

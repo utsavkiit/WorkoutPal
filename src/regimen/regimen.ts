@@ -1,6 +1,6 @@
 // Medications and supplements the user takes. Nothing is logged per dose: an item is assumed
 // taken as set until it is changed or stopped. Pure, so it can be unit tested directly.
-import { isDayKey } from '../nutrition/food';
+import { MAX_CALORIES_PER_SERVING, MAX_GRAMS_PER_SERVING_NUTRIENT, Macros, ZERO_MACROS, isDayKey, roundMacros } from '../nutrition/food';
 import { MICRONUTRIENTS, MicroNutrient, Micros, cleanMicros, microErrors, scaleMicros } from '../nutrition/micros';
 
 export type RegimenKind = 'medication' | 'supplement';
@@ -15,6 +15,12 @@ export const DOSE_UNITS: readonly string[] = ['mg', 'mcg', 'g', 'IU', 'mL', 'tab
 const COUNTED_UNITS = new Set(['tablet', 'capsule', 'softgel', 'scoop', 'drop', 'puff', 'unit']);
 /** Sunday first, matching Date.getDay and the weekly review day. */
 export const WEEKDAY_LABELS: readonly string[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** Calories and macros a dose can have. Columns match the food log. */
+export const MACRO_FIELDS: readonly { key: keyof Macros; column: string; label: string; unit: string; max: number }[] = [
+  { key: 'calories', column: 'calories', label: 'Calories', unit: 'kcal', max: MAX_CALORIES_PER_SERVING }, { key: 'proteinG', column: 'protein_g', label: 'Protein', unit: 'g', max: MAX_GRAMS_PER_SERVING_NUTRIENT },
+  { key: 'carbsG', column: 'carbs_g', label: 'Carbs', unit: 'g', max: MAX_GRAMS_PER_SERVING_NUTRIENT }, { key: 'fatG', column: 'fat_g', label: 'Fat', unit: 'g', max: MAX_GRAMS_PER_SERVING_NUTRIENT },
+];
 
 export interface RegimenDetails {
   kind: RegimenKind;
@@ -32,6 +38,8 @@ export interface RegimenDetails {
   note: string | null;
   /** Nutrients in one dose. Only for supplements; a missing nutrient is unknown. */
   nutrients: Micros;
+  /** Calories and macros in one dose. Only for supplements; a missing one counts as nothing. */
+  macros: Partial<Macros>;
 }
 
 /** One version of an item. A later version of the same item supersedes it from its validFrom day on. */
@@ -62,7 +70,10 @@ export function regimenErrors(input: RegimenDetails): string[] {
   if (input.frequency === 'weekdays' && (!input.weekdays.length || input.weekdays.some(day => !whole(day, 0, 6)))) errors.push('Choose at least one day of the week.');
   if (input.frequency === 'interval' && !whole(input.intervalDays, 2, 365)) errors.push('Days between doses must be a whole number from 2 to 365.');
   if ((input.note ?? '').trim().length > 300) errors.push('The note must be 300 characters or fewer.');
-  if (input.kind === 'supplement') errors.push(...microErrors(input.nutrients));
+  if (input.kind === 'supplement') {
+    for (const { key, label, unit, max } of MACRO_FIELDS) { const value = input.macros[key]; if (value !== undefined && !(Number.isFinite(value) && value >= 0 && value <= max)) errors.push(`${label} must be between 0 and ${max} ${unit}.`); }
+    errors.push(...microErrors(input.nutrients));
+  }
   return errors;
 }
 
@@ -75,11 +86,12 @@ export function cleanRegimen(input: RegimenDetails): RegimenDetails {
     intervalDays: input.frequency === 'interval' ? input.intervalDays : null,
     note: input.note?.trim() || null,
     nutrients: input.kind === 'supplement' ? cleanMicros(input.nutrients) : {},
+    macros: input.kind === 'supplement' ? Object.fromEntries(MACRO_FIELDS.flatMap(({ key }) => (input.macros[key] === undefined ? [] : [[key, input.macros[key]]]))) : {},
   };
 }
 
-const details = ({ kind, name, doseAmount, doseUnit, frequency, timesPerDay, weekdays, intervalDays, note, nutrients }: RegimenDetails) =>
-  JSON.stringify([kind, name, doseAmount, doseUnit, frequency, timesPerDay, weekdays, intervalDays, note, MICRONUTRIENTS.map(({ key }) => nutrients[key] ?? null)]);
+const details = ({ kind, name, doseAmount, doseUnit, frequency, timesPerDay, weekdays, intervalDays, note, nutrients, macros }: RegimenDetails) =>
+  JSON.stringify([kind, name, doseAmount, doseUnit, frequency, timesPerDay, weekdays, intervalDays, note, MICRONUTRIENTS.map(({ key }) => nutrients[key] ?? null), MACRO_FIELDS.map(({ key }) => macros[key] ?? null)]);
 export const sameRegimen = (a: RegimenDetails, b: RegimenDetails) => details(a) === details(b);
 
 /** The version in force for each item on a day, including stopped ones. `versions` may be in any order. */
@@ -110,11 +122,20 @@ export function isDueOn(item: RegimenVersion, day: string): boolean {
   return false;
 }
 
-/** Nutrients assumed taken from supplements on a day. */
+/** Supplements assumed taken on a day. */
+export const supplementsOn = (versions: readonly RegimenVersion[], day: string) => regimenOn(versions, day).filter(item => item.kind === 'supplement' && isDueOn(item, day));
+
+/** Calories and macros assumed taken from supplements on a day. */
+export function supplementMacros(versions: readonly RegimenVersion[], day: string): Macros {
+  const total = { ...ZERO_MACROS };
+  for (const item of supplementsOn(versions, day)) for (const { key } of MACRO_FIELDS) total[key] += (item.macros[key] ?? 0) * item.timesPerDay;
+  return roundMacros(total);
+}
+
+/** Vitamins, minerals and more assumed taken from supplements on a day. */
 export function supplementMicros(versions: readonly RegimenVersion[], day: string): Micros {
   const total: Micros = {};
-  for (const item of regimenOn(versions, day)) {
-    if (item.kind !== 'supplement' || !isDueOn(item, day)) continue;
+  for (const item of supplementsOn(versions, day)) {
     const taken = scaleMicros(item.nutrients, item.timesPerDay);
     for (const { key } of MICRONUTRIENTS) { const amount = taken[key]; if (amount !== undefined) total[key] = (total[key] ?? 0) + amount; }
   }
