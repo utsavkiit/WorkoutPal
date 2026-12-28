@@ -87,6 +87,7 @@ test("production SQLite plan lifecycle preserves snapshots, serializes starts an
       weight: 100,
       reps: 5,
     });
+    assert.deepEqual(await db.getWorkoutTargets(workout.planAssignment), {});
     await db.finishWorkout(workout.id);
     assert.equal((await db.getTrainingProgress())?.completedDayIds.length, 1);
     const pending = (await db.getOutbox()).find(
@@ -132,6 +133,19 @@ test("production SQLite plan lifecycle preserves snapshots, serializes starts an
         item.entity === "coach_plan_adoption" && item.entity_id === run.id,
     )!;
     assert.equal(JSON.parse(adoption.payload).plan.sourceRunId, run.id);
+    // The coach's targets survive adoption and sync, and apply from the plan's own week.
+    const planned = fixture.proposal!.days[0].exercises[0];
+    assert.deepEqual(JSON.parse(adoption.payload).plan.days[0].exercises[0].target, planned.target);
+    const adopted = (await db.listTrainingPlans()).find((p) => p.id === run.id)!;
+    assert.deepEqual(
+      await db.getWorkoutTargets({ planId: run.id, dayId: "day-1", weekStart: adopted.effectiveWeek, timezone: adopted.timezone }),
+      { [planned.exerciseId]: planned.target },
+    );
+    assert.deepEqual(await db.getWorkoutTargets(), {});
+    assert.deepEqual(
+      await db.getWorkoutTargets(null, new Date(`${adopted.effectiveWeek}T18:00:00Z`)),
+      { [planned.exerciseId]: planned.target },
+    );
     const stale = { ...run, id: "98000000-0000-4000-8000-000000000002" };
     await db.storePlanRun(stale);
     await db.saveRoutine({

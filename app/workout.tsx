@@ -13,6 +13,7 @@ import {
   discardWorkout,
   finishWorkout,
   getActiveWorkout,
+  getWorkoutTargets,
   listExerciseHistory,
   moveWorkoutExercise,
   removeSet,
@@ -22,6 +23,7 @@ import {
 } from "../src/data/database";
 import { useApp } from "../src/context/AppContext";
 import { useTheme } from "../src/theme";
+import type { SetTarget } from "../src/plans/model";
 import { WorkoutExercise, WorkoutSet } from "../src/types";
 import {
   secondsToClock,
@@ -194,6 +196,7 @@ function SetRow({
 function ExerciseCard({
   exercise,
   history,
+  target,
   index,
   total,
   onChanged,
@@ -201,6 +204,7 @@ function ExerciseCard({
 }: {
   exercise: WorkoutExercise;
   history: ExerciseSession[];
+  target?: SetTarget;
   index: number;
   total: number;
   onChanged: () => void;
@@ -209,7 +213,11 @@ function ExerciseCard({
   const t = useTheme();
   const { preferences } = useApp();
   const [showProgress, setShowProgress] = useState(false);
-  const recommended = setDefaults(exercise.exerciseType, history, exercise.sets);
+  const recommended = setDefaults(exercise.exerciseType, history, exercise.sets, target);
+  const weighted = exercise.exerciseType === "weighted";
+  const source = !target
+    ? history.length ? " · From your last workouts" : ""
+    : weighted && !target.weight ? " · Coach's reps" : " · Coach's plan";
   const remove = () =>
     Alert.alert(
       `Remove ${exercise.exerciseName}?`,
@@ -234,7 +242,7 @@ function ExerciseCard({
             {exercise.exerciseName}
           </Text>
           <Text style={{ color: t.secondary }}>
-            {exercise.exerciseType === "bodyweight" ? "Bodyweight" : "Weighted"}
+            {weighted ? "Weighted" : "Bodyweight"}{source}
           </Text>
         </View>
         <View style={styles.exerciseActions}>
@@ -359,6 +367,7 @@ export default function ActiveWorkout() {
   const [picker, setPicker] = useState(false);
   const [stamp, setStamp] = useState(0);
   const [history, setHistory] = useState<Record<string, ExerciseSession[]>>({});
+  const [targets, setTargets] = useState<Record<string, SetTarget>>({});
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -370,8 +379,15 @@ export default function ActiveWorkout() {
         console.warn("[workout] exercise history failed:", error);
         return {};
       });
+      const planned = await getWorkoutTargets(next?.planAssignment).catch(
+        (error: unknown) => {
+          console.warn("[workout] plan targets failed:", error);
+          return {};
+        },
+      );
       if (!alive) return;
       setHistory(past);
+      setTargets(planned);
       setWorkout(next);
     })();
     return () => {
@@ -476,6 +492,7 @@ export default function ActiveWorkout() {
             <ExerciseCard
               exercise={item}
               history={history[item.exerciseId] ?? NO_HISTORY}
+              target={targets[item.exerciseId]}
               index={index}
               total={workout.exercises.length}
               onChanged={changed}

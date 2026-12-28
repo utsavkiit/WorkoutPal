@@ -1,6 +1,6 @@
 import { foodSyncSnapshot, mergeFoodSyncRow, FoodSyncEntity, FoodSyncRow } from './foodSync';
 import { planSchema, readPlans, insertPlan, readRuns, insertRun, readDecisions, insertDecision, assignSession, upsertSessionAssignment, unassignSession } from './planStore';
-import { TrainingPlan, PlanAssignment, selectPlan, weekStart, nextWeek, planProgress, dayFromRoutine } from '../plans/model';
+import { TrainingPlan, PlanAssignment, SetTarget, selectPlan, weekStart, nextWeek, planProgress, planTargets, dayFromRoutine } from '../plans/model';
 import { PlanRun, proposalIsStale } from '../plans/coaching';
 import * as SQLite from 'expo-sqlite';
 import { SEEDED_EXERCISES } from './exercises';
@@ -1330,6 +1330,13 @@ export async function createManualPlan(name: string, routineIds: string[]) {
     await enqueueWithDatabase(db, 'training_plan', plan.id, 'insert', plan);
   }));
 }
+/** The coach's rep and weight ranges for a workout: from the plan it was started
+ * from, or from the current plan when it was started without one. */
+export async function getWorkoutTargets(assignment?: PlanAssignment | null, at = new Date()): Promise<Record<string, SetTarget>> {
+  const plans = await listTrainingPlans();
+  const plan = assignment ? plans.find(p => p.id === assignment.planId) : selectPlan(plans, at);
+  return plan ? planTargets(plan, assignment?.dayId) : {};
+}
 export async function startPlanDay(dayId: string, at = new Date()) {
   const db = await database(); const preferences = await getPreferences();
   let sessionId = '';
@@ -1434,7 +1441,7 @@ async function seedE2EWeeklyPlan(db: SQLite.SQLiteDatabase) {
   if (!context) throw new Error('Missing weekly plan fixture context');
   const exercise = SEEDED_EXERCISES.find(e => e.name === 'Barbell Bench Press')!;
   const timestamp = now();
-  const run: PlanRun = {version:1,id,requestId:id,replayOf:null,createdAt:timestamp,completedAt:timestamp,status:'succeeded',input:{version:1,context,currentPlan:null,requestedAt:timestamp},provider:'fixture',requestedModel:'deterministic-fixture',returnedModel:'deterministic-fixture',modelVersionUnavailableReason:null,promptVersion:'fixture-v1',messages:[],parameters:{},tools:[],toolCalls:[],rawResponse:null,proposal:{name:'Three day strength',rationale:'Three sessions matching your available workout days.',limitations:['Local E2E fixture, not a generated coaching result.'],days:[1,2,3].map(n=>({id:`day-${n}`,name:`Strength ${n}`,rationale:'Practice the supported press.',evidenceWorkoutIds:[],exercises:[{exerciseId:exercise.id,name:exercise.name,type:exercise.type,setCount:1}]}))},validationErrors:[],error:null,providerRequestId:null,usage:null,inputHash:'fixture',codeVersion:'fixture',outputSchemaVersion:1};
+  const run: PlanRun = {version:1,id,requestId:id,replayOf:null,createdAt:timestamp,completedAt:timestamp,status:'succeeded',input:{version:1,context,currentPlan:null,requestedAt:timestamp},provider:'fixture',requestedModel:'deterministic-fixture',returnedModel:'deterministic-fixture',modelVersionUnavailableReason:null,promptVersion:'fixture-v1',messages:[],parameters:{},tools:[],toolCalls:[],rawResponse:null,proposal:{name:'Three day strength',rationale:'Three sessions matching your available workout days.',limitations:['Local E2E fixture, not a generated coaching result.'],days:[1,2,3].map(n=>({id:`day-${n}`,name:`Strength ${n}`,rationale:'Practice the supported press.',evidenceWorkoutIds:[],exercises:[{exerciseId:exercise.id,name:exercise.name,type:exercise.type,setCount:1,target:{reps:{min:5,max:7},weight:null}}]}))},validationErrors:[],error:null,providerRequestId:null,usage:null,inputHash:'fixture',codeVersion:'fixture',outputSchemaVersion:1};
   await insertRun(db,run);
 }
 

@@ -185,8 +185,13 @@ describe('Local workout persistence', () => {
     await visible(element(by.text('Open Plan')));
     await element(by.text('Open Plan')).tap();
     await visible(element(by.text('0 of 3 workouts completed this week')));
+    await expect(element(by.text('Barbell Bench Press · 1 sets · 5–7 reps')).atIndex(0)).toBeVisible();
     await element(by.id('start-plan-day-1')).tap();
     await visible(element(by.label('Set 1 weight')));
+    // The coach's rep range fills the box. The fixture has no logged sets, so it has no weight.
+    await expect(element(by.text("Weighted · Coach's reps"))).toBeVisible();
+    await expect(element(by.label('Set 1 reps'))).toHaveText('5');
+    await expect(element(by.text('5–7 reps'))).toBeVisible();
     await device.terminateApp();
     await launch();
     await element(by.id('resume-workout')).tap();

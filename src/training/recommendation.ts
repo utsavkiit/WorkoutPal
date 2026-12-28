@@ -1,6 +1,7 @@
-// Recommended reps and weight for each set, worked out on the phone from the
-// sets already logged. Plans hold exercises and set counts but no reps or
-// weights, so the last few workouts are the only source.
+// Recommended reps and weight for each set. The ranges come from the coach's
+// weekly plan. The sets already logged pick the starting point inside them, and
+// stand in for the ranges when the plan has none.
+import type { SetTarget } from "../plans/model";
 import type { ExerciseType, WeightUnit } from "../types";
 
 export interface LoggedSet {
@@ -91,12 +92,14 @@ function matchingSets(session: ExerciseSession, setNumber: number) {
  * `history` is newest first. All matching sets at the top of the rep range: one
  * step heavier, back at the bottom of the range. Below the range: the same
  * weight, with a step down as the low end. In between: the same weight, one more rep.
+ * The rep range is the coach's when there is one, otherwise the band usually trained in.
  */
 export function recommendSet(
   type: ExerciseType,
   history: ExerciseSession[],
   setNumber: number,
   unit: WeightUnit,
+  coachReps?: Range,
 ): SetRecommendation {
   const weighted = type === "weighted";
   const sessions = history
@@ -106,7 +109,8 @@ export function recommendSet(
     }))
     .filter((session) => session.sets.length)
     .slice(0, RECENT);
-  if (!sessions.length) return FIRST_TIME;
+  if (!sessions.length)
+    return coachReps ? { ...FIRST_TIME, reps: coachReps.min, repsRange: coachReps } : FIRST_TIME;
   const groups = sessions.map((session) => matchingSets(session, setNumber));
   const usual = Math.max(...groups.flat().map((set) => set.reps));
   const lowest = Math.min(...groups[0].map((set) => set.reps));
@@ -114,7 +118,7 @@ export function recommendSet(
     const reps = Math.min(MAX_REPS, lowest + 1);
     return { weight: null, weightRange: null, reps, repsRange: bandFor(Math.max(reps, usual)) };
   }
-  const repsRange = bandFor(usual);
+  const repsRange = coachReps ?? bandFor(usual);
   const last = convertWeight(groups[0][0].weight!, groups[0][0].unit, unit);
   const step = weightStep(last, unit);
   if (lowest < repsRange.min)
@@ -134,13 +138,36 @@ export function recommendSet(
   };
 }
 
+/** Keeps a recommendation inside the coach's ranges. */
+export function applyTarget(
+  own: SetRecommendation,
+  target: SetTarget,
+  unit: WeightUnit,
+): SetRecommendation {
+  const { reps: repsRange, weight } = target;
+  const reps = Math.min(repsRange.max, Math.max(repsRange.min, own.reps));
+  if (!weight) return { ...own, repsRange, reps };
+  const weightRange = {
+    min: convertWeight(weight.min, weight.unit, unit),
+    max: convertWeight(weight.max, weight.unit, unit),
+  };
+  // Heavier than the log alone suggests: start at the bottom of the rep range.
+  if (own.weight === null || own.weight < weightRange.min)
+    return { weight: weightRange.min, weightRange, reps: repsRange.min, repsRange };
+  return { weight: Math.min(weightRange.max, own.weight), weightRange, reps, repsRange };
+}
+
 /** What each open set starts at. A set planned at the same weight as the one just done follows the weight really used. */
 export function setDefaults(
   type: ExerciseType,
   history: ExerciseSession[],
   sets: { setNumber: number; weight: number | null; unit: WeightUnit; completedAt: string | null }[],
+  target?: SetTarget,
 ): SetRecommendation[] {
-  const planned = sets.map((set) => recommendSet(type, history, set.setNumber, set.unit));
+  const planned = sets.map((set) => {
+    const own = recommendSet(type, history, set.setNumber, set.unit, target?.reps);
+    return target ? applyTarget(own, target, set.unit) : own;
+  });
   return planned.map((item, index) => {
     for (let before = index - 1; before >= 0; before -= 1) {
       if (!sets[before].completedAt) continue;
@@ -154,6 +181,13 @@ export function setDefaults(
 
 export function rangeLabel(range: Range, unit: string) {
   return `${range.min === range.max ? range.min : `${range.min}–${range.max}`} ${unit}`;
+}
+
+/** Such as " · 8–10 reps · 135–145 lb", or nothing for a plan without targets. */
+export function targetLabel(target?: SetTarget) {
+  if (!target) return "";
+  const weight = target.weight ? ` · ${rangeLabel(target.weight, target.weight.unit)}` : "";
+  return ` · ${rangeLabel(target.reps, "reps")}${weight}`;
 }
 
 /** Best set of each of the last workouts, oldest first: the heaviest, or the most reps without weight. */

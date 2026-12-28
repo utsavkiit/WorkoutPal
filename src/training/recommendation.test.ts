@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ExerciseSession, progressPoints, recommendSet, setDefaults, stepReps, stepWeight } from "./recommendation";
+import { ExerciseSession, progressPoints, recommendSet, setDefaults, stepReps, stepWeight, targetLabel } from "./recommendation";
 import type { WeightUnit } from "../types";
 
 const session = (id: string, sets: [number | null, number][], unit: WeightUnit = "lb"): ExerciseSession => ({
@@ -73,4 +73,21 @@ test("progress takes the best set of each recent workout, oldest first", () => {
   const history = [session("22", [[140, 8], [145, 5]]), session("20", [[135, 12]]), session("18", [[0, 12]])];
   assert.deepEqual(progressPoints("weighted", history, "lb").map((p) => p.value), [135, 145]);
   assert.deepEqual(progressPoints("bodyweight", history, "lb", 2).map((p) => p.value), [12, 8]);
+});
+
+test("the coach's ranges win, and logged sets pick the start inside them", () => {
+  const target = { reps: { min: 6, max: 8 }, weight: { min: 140, max: 150, unit: "lb" as const } };
+  const start = (sets: [number | null, number][], coach: Parameters<typeof setDefaults>[3] = target, unit: WeightUnit = "lb") =>
+    setDefaults("weighted", sets.length ? [session("20", sets)] : [], [{ setNumber: 1, weight: null, unit, completedAt: null }], coach)[0];
+  const ranges = { weightRange: { min: 140, max: 150 }, repsRange: { min: 6, max: 8 } };
+  assert.deepEqual(start([[145, 6]]), { weight: 145, reps: 7, ...ranges });
+  assert.deepEqual(start([[100, 12]]), { weight: 140, reps: 6, ...ranges });
+  assert.deepEqual(start([[200, 5]]), { weight: 150, reps: 6, ...ranges });
+  assert.deepEqual(start([]), { weight: 140, reps: 6, ...ranges });
+  assert.deepEqual(start([], { ...target, weight: null }), { weight: null, weightRange: null, reps: 6, repsRange: ranges.repsRange });
+  // No coach weight: the log still suggests one.
+  assert.equal(start([[135, 7]], { ...target, weight: null }).weight, 135);
+  assert.deepEqual(start([], { ...target, weight: { min: 60, max: 70, unit: "kg" } }).weightRange, { min: 132.5, max: 154.5 });
+  assert.equal(targetLabel(target), " · 6–8 reps · 140–150 lb");
+  assert.equal(targetLabel(), "");
 });

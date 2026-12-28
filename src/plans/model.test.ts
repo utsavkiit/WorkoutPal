@@ -7,6 +7,7 @@ import {
   planProgress,
   isPlanDaySession,
   suggestPlanDay,
+  planTargets,
   validatePlan,
   TrainingPlan,
 } from "./model";
@@ -401,4 +402,25 @@ test("active-workout day matching uses day id and week start, not plan id", () =
   );
   assert.equal(isPlanDaySession(null, wp044NewPlan, wp044Week), false);
   assert.equal(isPlanDaySession(undefined, wp044NewPlan, wp044Week), false);
+});
+
+test("coach targets come from the day being trained, then from the first day that has the exercise", () => {
+  const target = (min: number) => ({ reps: { min, max: min + 2 }, weight: { min: 135, max: 145, unit: "lb" as const } });
+  const bench = plan.days[0].exercises[0];
+  const withTargets: TrainingPlan = {
+    ...plan,
+    days: [
+      { ...plan.days[0], exercises: [{ ...bench, target: target(8) }] },
+      { ...plan.days[1], exercises: [{ ...bench, target: target(4) }, { ...bench, exerciseId: "row", target: target(10) }] },
+    ],
+  };
+  validatePlan(withTargets);
+  assert.equal(planTargets(withTargets, "b").bench.reps.min, 4);
+  assert.equal(planTargets(withTargets, "a").bench.reps.min, 8);
+  assert.equal(planTargets(withTargets, "a").row.reps.min, 10);
+  assert.equal(planTargets(withTargets).bench.reps.min, 8);
+  assert.deepEqual(planTargets(plan, "a"), {});
+  assert.throws(() =>
+    validatePlan({ ...plan, days: [{ ...plan.days[0], exercises: [{ ...bench, target: { reps: { min: 9, max: 8 }, weight: null } }] }] }),
+  );
 });
