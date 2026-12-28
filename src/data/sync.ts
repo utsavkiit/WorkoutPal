@@ -1,10 +1,11 @@
 import { foodSyncTable, pullFoodRows, pullOwnedRows } from './foodSync';
 import * as Network from 'expo-network';
 import { Session } from '@supabase/supabase-js';
-import { attachLocalOwner, mergeFoodRemoteData, mergeUserGoals, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
+import { attachLocalOwner, mergeFoodRemoteData, mergeMobility, mergeUserGoals, completeOutbox, failOutbox, getOutbox, mergeFeedRemoteData, mergeRemoteData, mergeWorkoutDeletions } from './database';
 import { supabase } from './supabase';
 import { Routine, WorkoutSession } from '../types';
 import { UserGoalRow } from './goalStore';
+import { MobilitySessionRow, RemoteMobilityPlan } from './mobilityStore';
 import { RemoteFeedCardRow } from './feedStore';
 import { CoachingCheckInV1, CoachingProfileV1 } from '../coaching/goals';
 import { StoredCoachReviewV1 } from '../coaching/reviews';
@@ -55,6 +56,10 @@ export async function pushPending(session: Session) {
         if (payload.owner_id !== session.user.id) continue;
         // Goals are append-only, so a replay of one already uploaded is ignored.
         const { error } = await client.from('user_goals').upsert(payload, { onConflict: 'id', ignoreDuplicates: true });
+        if (error) throw error;
+      } else if (item.entity === 'mobility_session') {
+        if (payload.owner_id !== session.user.id) continue;
+        const { error } = await client.from('mobility_sessions').upsert(payload, { onConflict: 'id' });
         if (error) throw error;
       } else if (item.entity === 'food' || item.entity === 'food_log_entry') {
         // Never relabel another account's queued data as the current user.
@@ -269,6 +274,10 @@ export async function pushPending(session: Session) {
     try {
       await mergeUserGoals(await pullOwnedRows<UserGoalRow>(client, 'user_goals', session.user.id), session.user.id);
     } catch (error) { failed = true; console.error('[sync] goals pull failed:', errorMessage(error)); }
+    try {
+      const [plans, sessions] = await Promise.all([pullOwnedRows<RemoteMobilityPlan>(client, 'mobility_plans', session.user.id), pullOwnedRows<MobilitySessionRow>(client, 'mobility_sessions', session.user.id)]);
+      await mergeMobility(plans, sessions, session.user.id);
+    } catch (error) { failed = true; console.error('[sync] mobility pull failed:', errorMessage(error)); }
   }
   return failed ? 'error' as const : 'idle' as const;
 }

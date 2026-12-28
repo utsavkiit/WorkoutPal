@@ -8,6 +8,17 @@ function pendingFoodWrites() {
   return JSON.parse(rows || '[]');
 }
 
+// Mobility plans are written outside the app, so put one where a sync would. Signed out, plans belong to ''.
+function saveMobilityPlan() {
+  const id = '93000000-0000-4000-8000-000000000001';
+  const plan = { version: 1, id, name: 'Hips week', rationale: '', timezone: 'America/New_York', effectiveWeek: '2026-12-21', createdAt: '2026-12-21T12:00:00.000Z', sessions: [
+    { id: 's1', name: 'Hips and back', moves: [{ moveId: 'deep-squat-hold', sets: 1, seconds: 5 }, { moveId: 'cat-cow', sets: 2, reps: 10 }] },
+    { id: 's2', name: 'Ankles', moves: [{ moveId: 'calf-stretch', sets: 1, seconds: 45 }] },
+  ] };
+  const container = execFileSync('xcrun', ['simctl', 'get_app_container', device.id, 'com.utsavmehta.workoutpal', 'data'], { encoding: 'utf8' }).trim();
+  execFileSync('sqlite3', [path.join(container, 'Documents/SQLite/workoutpal.db'), `INSERT INTO mobility_plans VALUES ('${id}','','${JSON.stringify(plan)}')`]);
+}
+
 const visible = async (target) => waitFor(target).toBeVisible().withTimeout(15000);
 
 async function launch() {
@@ -368,6 +379,49 @@ describe('Local workout persistence', () => {
     await expect(element(by.id('home-weekly-progress'))).toHaveText('1 workout completed this week');
     await element(by.id('tab-progress')).tap();
     await expect(element(by.text('Quick Workout'))).toBeVisible();
+  });
+
+  it('runs a mobility session across a restart, saves it, and keeps it apart from workouts', async () => {
+    await element(by.id('tab-train')).tap();
+    await element(by.id('train-mobility')).tap();
+    await visible(element(by.id('mobility-empty')));
+    await device.terminateApp();
+    saveMobilityPlan();
+    await launch();
+    await expect(element(by.id('next-mobility-name'))).toHaveText('Hips and back');
+    await element(by.id('start-next-mobility')).tap();
+    await visible(element(by.id('mobility-clock')));
+    // The hold counts itself down and moves on to the drill.
+    await visible(element(by.id('mobility-reps')));
+    await expect(element(by.id('mobility-step'))).toHaveText('Set 1 of 2');
+    await element(by.id('mobility-done')).tap();
+    await expect(element(by.id('mobility-step'))).toHaveText('Set 2 of 2');
+    await device.terminateApp();
+    await launch();
+    await expect(element(by.text('Resume mobility'))).toBeVisible();
+    await element(by.id('start-next-mobility')).tap();
+    await visible(element(by.id('mobility-reps')));
+    await expect(element(by.id('mobility-step'))).toHaveText('Set 2 of 2');
+    await element(by.id('mobility-skip')).tap();
+    await visible(element(by.id('mobility-summary')));
+    await expect(element(by.text('1 of 2 sets'))).toBeVisible();
+    await element(by.id('save-mobility')).tap();
+    await visible(element(by.id('screen-today-title')));
+    await waitFor(element(by.id('next-mobility-name'))).toHaveText('Ankles').withTimeout(15000);
+    await element(by.id('tab-train')).tap();
+    await element(by.id('train-mobility')).tap();
+    await visible(element(by.id('mobility-progress')));
+    await expect(element(by.id('mobility-progress'))).toHaveText('1 of 2 sessions completed this week');
+    await element(by.id('tab-progress')).tap();
+    await element(by.id('progress-strength')).tap();
+    await expect(element(by.label('Open history Hips and back'))).not.toExist();
+    await element(by.id('progress-mobility')).tap();
+    await element(by.label('Open history Hips and back')).tap();
+    await visible(element(by.id('delete-mobility')));
+    await element(by.id('delete-mobility')).tap();
+    await element(by.text('Delete')).tap();
+    await visible(element(by.id('screen-progress-title')));
+    await waitFor(element(by.label('Open history Hips and back'))).not.toExist().withTimeout(15000);
   });
 
   it('has four tabs, with Settings on Today and Coach reviews, without chat, on Progress', async () => {

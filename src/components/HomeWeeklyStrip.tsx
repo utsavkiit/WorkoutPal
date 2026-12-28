@@ -12,6 +12,7 @@ import { Plate, weekPlates } from "../plans/weekBar";
 import { useTheme } from "../theme";
 import { useApp } from "../context/AppContext";
 import { getTrainingProgress, listHistory } from "../data/database";
+import { useMobility } from "../mobility/useMobility";
 import { countWeekWorkouts, WeeklyProgressLabel, weeklyProgressLabel } from "../feed/weekly";
 
 export function HomeWeeklyStrip() {
@@ -21,6 +22,7 @@ export function HomeWeeklyStrip() {
   const [label, setLabel] = useState<WeeklyProgressLabel | null>(null);
   const [planName, setPlanName] = useState<string | null>(null);
   const [plates, setPlates] = useState<Plate[]>([]);
+  const mobility = useMobility()?.progress;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -75,6 +77,7 @@ export function HomeWeeklyStrip() {
             <Text testID="home-weekly-plan-name" style={[styles.planName, { color: t.secondary }]}>{planName}</Text>
           ) : null}
           <Text testID="home-weekly-progress" style={[styles.progress, { color: t.text }]}>{label.headline}</Text>
+          {mobility ? <Text testID="home-mobility-progress" style={[styles.progress, { color: t.text }]}>{mobility.completedIds.length} of {mobility.plan.sessions.length} mobility sessions completed</Text> : null}
           {plates.length ? <View style={styles.bar}><WeekBar plates={plates} /></View> : null}
           {label.detail ? <Text style={[styles.detail, { color: t.secondary }]}>{label.detail}</Text> : null}
           {label.complete ? <Text style={[styles.complete, { color: t.text }]}>Weekly plan complete — rest or train anyway</Text> : null}

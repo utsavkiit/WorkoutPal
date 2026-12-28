@@ -84,6 +84,14 @@ Deletion tombstones are reconciled before pushing the outbox and block server
 resurrection by stale devices. Concurrent conflicting adoptions fail explicitly
 rather than overwriting an immutable decision.
 
+### Mobility plans and sessions
+
+`src/mobility/catalog.ts` lists every stretch (`hold`) and drill (`reps`) with its cue and picture. Pictures are joint coordinates drawn with plain views, so there are no image files. Supabase `mobility_moves` holds the same ids; a unit test compares the two, so a new move needs both.
+
+Weekly plans are written to Supabase `mobility_plans` by an outside agent (Utsav uses ChatGPT). They never go through `coach-plan`, and the app only pulls them. Rows are immutable, and `validate_mobility_plan` refuses one the app could not show. The newest plan whose Monday has come applies, the same rule as training plans (`selectPlan`). A pulled plan that names an unknown move is kept but skipped with a warning.
+
+A session in progress is one row in SQLite `mobility_run`, rewritten after each step and never synced. Saving writes `mobility_sessions` and its outbox item in one transaction. `moves` holds the planned dose, `completedSets` and each completed hold or set. Deleting sets `deleted_at`. On pull the newer `updated_at` wins, and a pending local change is kept. Mobility never creates a `workout_sessions` row, so weekly training attendance and coaching metrics are unaffected. The in-app coach does not read mobility. Validate with `supabase/tests/mobility.sql` (rollback-only).
+
 `coach-plan` generates a whole-plan proposal from a bounded snapshot of current
 goals, preferences, catalog, recent completed workouts (including this week),
 consented check-ins and memories, prior feedback, and the current plan. It checks

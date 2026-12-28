@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "../../src/components/Text";
 import { useRouter } from "expo-router";
 import { Card, ListRow, PrimaryButton, Screen, ScreenTitle } from "../../src/components/ui";
+import { MobilityPlan } from "../../src/components/MobilityPlan";
 import { WeeklyPlan } from "../../src/components/WeeklyPlan";
 import { useApp } from "../../src/context/AppContext";
 import { useTheme } from "../../src/theme";
@@ -15,6 +16,7 @@ export default function TrainScreen() {
   const router = useRouter();
   const { revision, refresh } = useApp();
   const [plans, setPlans] = useState<TrainingPlan[]>([]);
+  const [section, setSection] = useState<"Strength" | "Mobility">("Strength");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     listTrainingPlans()
@@ -45,6 +47,21 @@ export default function TrainScreen() {
         contentContainerStyle={{ padding: 16, paddingBottom: 60, gap: 14 }}
       >
         <ScreenTitle testID="screen-train-title" title="Train" />
+        <View style={[styles.sections, { backgroundColor: t.elevated }]}>
+          {(["Strength", "Mobility"] as const).map((name) => (
+            <Pressable
+              key={name}
+              testID={`train-${name.toLowerCase()}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: section === name }}
+              onPress={() => setSection(name)}
+              style={[styles.section, section === name && { backgroundColor: t.surface }]}
+            >
+              <Text style={[styles.sectionText, { color: section === name ? t.text : t.secondary }]}>{name}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {section === "Mobility" ? <MobilityPlan /> : <>
         <WeeklyPlan />
         {!current && (
           <Card>
@@ -88,7 +105,14 @@ export default function TrainScreen() {
           <ListRow first title="Saved workouts" onPress={() => router.push("/saved-workouts")} />
           <ListRow title="Recommendation history" onPress={() => router.push("/coach/plan-history")} />
         </Card>
+        </>}
       </ScrollView>
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  sections: { flexDirection: "row", borderRadius: 14, padding: 4 },
+  section: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  sectionText: { fontSize: 16, fontWeight: "600" },
+});

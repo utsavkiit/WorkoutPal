@@ -90,10 +90,15 @@ export function nextWeek(start: string) {
   date.setUTCDate(date.getUTCDate() + 7);
   return date.toISOString().slice(0, 10);
 }
-export function selectPlan(
-  plans: TrainingPlan[],
+/** What decides which weekly plan is in force. Shared by training and mobility plans. */
+export type WeeklyVersion = Pick<
+  TrainingPlan,
+  "id" | "timezone" | "effectiveWeek" | "createdAt"
+>;
+export function selectPlan<Plan extends WeeklyVersion>(
+  plans: Plan[],
   at = new Date(),
-): TrainingPlan | null {
+): Plan | null {
   return (
     plans
       .filter((p) => p.effectiveWeek <= weekStart(at, p.timezone))
