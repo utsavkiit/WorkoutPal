@@ -7,7 +7,7 @@ import { ExercisePicker } from "../src/components/ExercisePicker";
 import { ExerciseProgress } from "../src/components/ExerciseProgress";
 import { Stepper } from "../src/components/Stepper";
 import { WorkoutMovesCard } from "../src/components/WorkoutMoves";
-import { Card, EmptyState, PrimaryButton, Screen } from "../src/components/ui";
+import { Card, EmptyState, FullScreen, PrimaryButton } from "../src/components/ui";
 import {
   addExerciseToWorkout,
   addSet,
@@ -410,7 +410,7 @@ export default function ActiveWorkout() {
   };
   if (!workout)
     return (
-      <Screen>
+      <FullScreen>
         <EmptyState
           icon="✓"
           title="No active workout"
@@ -419,7 +419,7 @@ export default function ActiveWorkout() {
         <View style={{ padding: 20 }}>
           <PrimaryButton title="Done" onPress={() => router.replace("/")} />
         </View>
-      </Screen>
+      </FullScreen>
     );
   const finish = async () => {
     try {
@@ -450,7 +450,7 @@ export default function ActiveWorkout() {
       ],
     );
   return (
-    <Screen>
+    <FullScreen>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -560,7 +560,7 @@ export default function ActiveWorkout() {
           }}
         />
       </KeyboardAvoidingView>
-    </Screen>
+    </FullScreen>
   );
 }
 const styles = StyleSheet.create({

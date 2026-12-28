@@ -496,7 +496,9 @@ describe('Local workout persistence', () => {
     await element(by.id('food-unit-grams')).tap();
     await element(by.id('food-quantity')).replaceText('225');
     await expect(element(by.id('log-food-calories'))).toHaveText('200 kcal');
-    await waitFor(element(by.id('food-confidence-medium'))).toBeVisible().whileElement(by.id('log-food-scroll')).scroll(120, 'down');
+    // The first drag also closes the keyboard, so the form can reach its end before the button counts as visible.
+    await element(by.id('log-food-scroll')).scrollTo('bottom', 0.5, 0.3);
+    await visible(element(by.id('food-confidence-medium')));
     await element(by.id('food-confidence-medium')).tap();
     await element(by.id('log-food')).tap();
     await visible(element(by.id('screen-food-title')));
@@ -606,6 +608,7 @@ describe('Local workout persistence', () => {
     await element(by.id('save-custom-food')).tap();
     await visible(element(by.id('custom-food-error')));
     await element(by.id('custom-food-name')).replaceText('Protein shake');
+    await waitFor(element(by.id('custom-food-calories'))).toBeVisible().whileElement(by.id('custom-food-form')).scroll(60, 'down');
     await element(by.id('custom-food-calories')).replaceText('160');
     await element(by.id('custom-food-form')).scrollTo('bottom', 0.5, 0.3);
     await element(by.id('custom-food-protein')).replaceText('30');
