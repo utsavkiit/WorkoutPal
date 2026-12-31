@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Source for icon.png. A loaded bar, like the week bar in the app. Colours are the light theme in src/theme.ts;
+       icon-dark.png uses the dark theme and icon-tinted.png is greyscale on black. -->
+  <rect width="1024" height="1024" fill="#EEF0F3"/>
+  <rect x="-60" y="466" width="980" height="92" rx="30" fill="#98A0AC"/>
+  <rect x="170" y="376" width="84" height="272" rx="30" fill="#98A0AC"/>
+  <rect x="294" y="150" width="210" height="724" rx="60" fill="#2356D8"/>
+  <rect x="544" y="262" width="184" height="500" rx="56" fill="#14171C"/>
+</svg>
