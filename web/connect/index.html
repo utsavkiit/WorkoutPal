@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://aafxbjevyxrpgyxikxrg.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Connect to WorkoutPal</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="connect.js"></script>
+</head>
+<body>
+<main>
+  <p class="brand">WorkoutPal</p>
+  <section id="signin" hidden>
+    <h1>Sign in to connect your food log</h1>
+    <form id="signin-form">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" autocapitalize="none" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+  </section>
+  <section id="approve" hidden>
+    <h1 id="approve-title" tabindex="-1"></h1>
+    <p>Signed in as <strong id="account"></strong></p>
+    <p>It will be able to:</p>
+    <ul>
+      <li>See your meals, saved foods, daily goals and supplements</li>
+      <li>Add, change and delete meals in your food log</li>
+    </ul>
+    <p class="quiet">You will return to <strong id="destination"></strong>.</p>
+    <button id="allow" type="button">Allow</button>
+    <button id="deny" type="button" class="secondary">Cancel</button>
+  </section>
+  <section id="stopped" hidden><h1 id="stopped-title" tabindex="-1"></h1><p id="stopped-text"></p></section>
+  <p id="status" role="status"></p>
+  <p id="error" role="alert"></p>
+</main>
+<noscript>Turn on JavaScript to connect your food log.</noscript>
+</body>
+</html>

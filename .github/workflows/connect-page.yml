@@ -1,0 +1,34 @@
+name: Publish connect page
+
+# The sign-in page for the food connector (web/connect), on GitHub Pages.
+# Needs Settings > Pages > Source set to "GitHub Actions" once.
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/connect-page.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: connect-page
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

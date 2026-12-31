@@ -1,7 +1,7 @@
 // Medications and supplements the user takes. Nothing is logged per dose: an item is assumed
 // taken as set until it is changed or stopped. Pure, so it can be unit tested directly.
-import { MAX_CALORIES_PER_SERVING, MAX_GRAMS_PER_SERVING_NUTRIENT, Macros, ZERO_MACROS, isDayKey, roundMacros } from '../nutrition/food';
-import { MICRONUTRIENTS, MicroNutrient, Micros, cleanMicros, microErrors, scaleMicros } from '../nutrition/micros';
+import { MAX_CALORIES_PER_SERVING, MAX_GRAMS_PER_SERVING_NUTRIENT, Macros, ZERO_MACROS, isDayKey, roundMacros } from '../nutrition/food.ts';
+import { MICRONUTRIENTS, MicroNutrient, Micros, cleanMicros, microErrors, microsFromColumns, scaleMicros } from '../nutrition/micros.ts';
 
 export type RegimenKind = 'medication' | 'supplement';
 export const REGIMEN_KINDS: readonly RegimenKind[] = ['supplement', 'medication'];
@@ -54,6 +54,19 @@ export interface RegimenVersion extends RegimenDetails {
   validFrom: string;
   createdAt: string;
 }
+
+/** The synced shape. SQLite keeps weekdays and nutrients as JSON text and active as 0 or 1. */
+export interface UserRegimenRow {
+  id: string; owner_id: string | null; item_id: string; kind: RegimenKind; name: string; dose_amount: number; dose_unit: string;
+  frequency: Frequency; times_per_day: number; weekdays: number[]; interval_days: number | null; interval_from: string | null;
+  note: string | null; /** Per dose, keyed by the food log's nutrient columns. */ nutrients: Record<string, number>;
+  active: boolean; valid_from: string; created_at: string;
+}
+export const toRegimenVersion = (row: UserRegimenRow): RegimenVersion => ({
+  id: row.id, itemId: row.item_id, kind: row.kind, name: row.name, doseAmount: row.dose_amount, doseUnit: row.dose_unit, frequency: row.frequency, timesPerDay: row.times_per_day,
+  weekdays: row.weekdays, intervalDays: row.interval_days, intervalFrom: row.interval_from, note: row.note, nutrients: microsFromColumns(row.nutrients),
+  macros: Object.fromEntries(MACRO_FIELDS.flatMap(({ key, column }) => (typeof row.nutrients[column] === 'number' ? [[key, row.nutrients[column]]] : []))), active: row.active, validFrom: row.valid_from, createdAt: row.created_at,
+});
 
 const positive = (value: number, max: number) => Number.isFinite(value) && value > 0 && value <= max;
 const whole = (value: number | null, min: number, max: number) => value !== null && Number.isInteger(value) && value >= min && value <= max;
