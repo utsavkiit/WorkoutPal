@@ -1,13 +1,18 @@
 import React, { PropsWithChildren, ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextStyle, View, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme';
 import { display } from '../typography';
 import { Text } from './Text';
 
 export function Screen({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
   const t = useTheme(); return <SafeAreaView edges={['top']} style={[styles.screen, { backgroundColor: t.background }, style]}>{children}</SafeAreaView>;
+}
+// For full-screen modals: SafeAreaView can measure itself while the modal is still sliding in and then keep a zero top inset.
+export function FullScreen({ children }: PropsWithChildren) {
+  const t = useTheme(); const { top } = useSafeAreaInsets();
+  return <View style={[styles.screen, { backgroundColor: t.background, paddingTop: top }]}>{children}</View>;
 }
 export function Card({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
   const t = useTheme(); return <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.surface }, style]}>{children}</View>;
