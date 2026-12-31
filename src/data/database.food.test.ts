@@ -218,3 +218,51 @@ test('a new goal supersedes the old one from its day on, keeps history, and surv
   assert.equal(await db.getNutritionGoals('2026-12-20'), null, 'another account on this phone does not see them');
   db.setFoodSessionOwner('user-1');
 });
+
+test('a medication or supplement is stored once, keeps its history, and survives sync', async () => {
+  const db = await import('./database');
+  const { regimenOn, regimenHistory, supplementMicros } = await import('../regimen/regimen');
+  raw.exec('DELETE FROM outbox');
+  db.setFoodSessionOwner(null);
+  const today = '2026-12-27';
+  const change = (over = {}) => ({ itemId: null as string | null, active: true, from: '2026-12-01', kind: 'supplement' as const, name: 'Vitamin D', doseAmount: 1000, doseUnit: 'IU', frequency: 'interval' as const, timesPerDay: 1, weekdays: [], intervalDays: 3, note: null, nutrients: { vitaminDMcg: 25 }, macros: { calories: 9 }, ...over });
+  await db.saveRegimen(change(), today);
+  const [first] = await db.listRegimen(); const itemId = first.itemId;
+  assert.deepEqual([first.nutrients, first.macros, first.intervalFrom, outboxCount()], [{ vitaminDMcg: 25 }, { calories: 9 }, '2026-12-01', 1]);
+  await db.saveRegimen(change({ itemId, from: today }), today);
+  assert.equal((await db.listRegimen()).length, 1, 'saving without a change adds nothing');
+
+  await db.saveRegimen(change({ itemId, from: '2026-12-20', doseAmount: 2000, nutrients: { vitaminDMcg: 50 } }), today);
+  let versions = await db.listRegimen();
+  assert.equal(versions[1].intervalFrom, '2026-12-01', 'a new dose keeps the every-3-days rhythm');
+  assert.deepEqual([supplementMicros(versions, '2026-12-19'), supplementMicros(versions, '2026-12-22')], [{ vitaminDMcg: 25 }, { vitaminDMcg: 50 }]);
+  await assert.rejects(db.saveRegimen(change({ itemId, from: '2026-12-10' }), today), /before the last change/);
+  await assert.rejects(db.saveRegimen(change({ from: '2026-12-28' }), today), /future/);
+  await assert.rejects(db.saveRegimen(change({ from: 'soon' }), today), /YYYY-MM-DD/);
+  await assert.rejects(db.saveRegimen(change({ itemId: 'missing' }), today), /no longer exists/);
+
+  await db.saveRegimen(change({ itemId, from: '2026-12-25', active: false }), today);
+  versions = await db.listRegimen();
+  assert.deepEqual([regimenOn(versions, '2026-12-24')[0].active, regimenOn(versions, today)[0].active, regimenHistory(versions, itemId).length], [true, false, 3]);
+  assert.equal(outboxCount(), 3);
+
+  // Items added before signing in are claimed with their queued rows.
+  await db.attachLocalOwner('user-1');
+  const queued = (await db.getOutbox('user-1')).filter(p => p.entity === 'user_regimen').map(p => JSON.parse(p.payload));
+  assert.deepEqual([queued.length, queued[0].weekdays, queued[0].nutrients, queued[0].active], [3, [], { calories: 9, vitamin_d_mcg: 25 }, true]);
+  assert.ok(queued.every(p => p.owner_id === 'user-1'));
+  assert.equal((await db.getOutbox('other')).filter(p => p.entity === 'user_regimen').length, 0);
+
+  // A pull adds another device's rows and never rewrites existing ones.
+  db.setFoodSessionOwner('user-1');
+  const remote = { ...queued[0], id: 'other-device', item_id: 'other-item', name: 'Zinc', frequency: 'weekdays', weekdays: [1, 5], interval_days: null, interval_from: null, created_at: '2026-12-01T08:00:00+00:00' };
+  await db.mergeUserRegimen([{ ...queued[0], name: 'Rewritten' }, remote], 'user-1');
+  versions = await db.listRegimen();
+  assert.equal(versions.length, 4);
+  assert.ok(!versions.some(v => v.name === 'Rewritten'));
+  assert.deepEqual(versions.find(v => v.name === 'Zinc')?.weekdays, [1, 5]);
+  await assert.rejects(db.mergeUserRegimen([remote], 'other'), /owner mismatch/);
+  db.setFoodSessionOwner('other');
+  assert.deepEqual(await db.listRegimen(), [], 'another account on this phone does not see them');
+  db.setFoodSessionOwner('user-1');
+});

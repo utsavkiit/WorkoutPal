@@ -12,7 +12,7 @@ const GROUPS = Object.keys(MICRO_GROUP_LABELS) as MicroGroup[];
 
 /**
  * Collapsible vitamins, minerals and more. Says when a total is missing data instead of showing it as complete.
- * With `entries`, tapping a nutrient lists the foods it came from.
+ * With `entries`, tapping a nutrient lists the foods and supplements it came from.
  */
 export function Micronutrients({ totals, entries, goals, idPrefix }: { totals: readonly MicroTotal[]; entries?: readonly LoggedMicros[]; goals?: Micros; idPrefix: string }) {
   const t = useTheme(); const [open, setOpen] = useState(false); const [selected, setSelected] = useState<MicroKey | null>(null);
@@ -30,23 +30,24 @@ export function Micronutrients({ totals, entries, goals, idPrefix }: { totals: r
           const rows = totals.filter(total => total.nutrient.group === group);
           return rows.length > 0 && <View key={group}>
             <Text style={[styles.group, { color: t.secondary }]}>{MICRO_GROUP_LABELS[group]}</Text>
-            {rows.map(({ nutrient, amount, known, of }) => {
+            {rows.map(({ nutrient, amount, known, of, supplements }) => {
               const target = microTarget(nutrient, goals); const own = goals?.[nutrient.key] !== undefined;
               const percent = target === null ? null : goalProgress(amount, target).percent;
               const share = percent === null ? '' : `${percent}%${nutrient.limit ? ' of limit' : ''}`;
               const expanded = !!entries && selected === nutrient.key;
               return <View key={nutrient.key} style={[styles.item, { borderTopColor: t.border }]}>
-                <Pressable testID={`${idPrefix}-${nutrient.key}-row`} accessible disabled={!entries} accessibilityRole={entries ? 'button' : undefined} accessibilityState={entries ? { expanded } : undefined} accessibilityHint={entries ? 'Shows which foods it came from' : undefined} onPress={() => setSelected(expanded ? null : nutrient.key)} accessibilityLabel={`${nutrient.label}, ${formatMicro(amount)} ${nutrient.unit}${percent === null ? '' : `, ${percent} percent of ${nutrient.limit ? 'the daily limit' : own ? 'your goal' : 'the daily value'}`}${known < of ? `, from ${known} of ${of} foods` : ''}`} style={styles.row}>
+                <Pressable testID={`${idPrefix}-${nutrient.key}-row`} accessible disabled={!entries} accessibilityRole={entries ? 'button' : undefined} accessibilityState={entries ? { expanded } : undefined} accessibilityHint={entries ? 'Shows which foods it came from' : undefined} onPress={() => setSelected(expanded ? null : nutrient.key)} accessibilityLabel={`${nutrient.label}, ${formatMicro(amount)} ${nutrient.unit}${percent === null ? '' : `, ${percent} percent of ${nutrient.limit ? 'the daily limit' : own ? 'your goal' : 'the daily value'}`}${known < of ? `, from ${known} of ${of} foods` : ''}${supplements === undefined ? '' : `, ${formatMicro(supplements)} ${nutrient.unit} from supplements`}`} style={styles.row}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.name, { color: t.text }]}>{nutrient.label}</Text>
                     {target !== null && <View style={styles.bar}><ProgressBar testID={`${idPrefix}-${nutrient.key}-bar`} label={nutrient.label} amount={amount} goal={target} color={t.text} height={4} limit={nutrient.limit} /></View>}
                     {known < of && <Text style={[styles.sub, { color: t.secondary }]}>From {known} of {of} foods</Text>}
+                    {supplements !== undefined && <Text testID={`${idPrefix}-${nutrient.key}-supplements`} style={[styles.sub, { color: t.secondary }]}>{formatMicro(supplements)} {nutrient.unit} from supplements</Text>}
                   </View>
                   <Text testID={`${idPrefix}-${nutrient.key}`} style={[styles.amount, { color: t.text }]}>{formatMicro(amount)} {nutrient.unit}</Text>
                   <Text style={[styles.percent, { color: t.secondary }]}>{share}</Text>
                   {entries && <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={t.secondary} />}
                 </Pressable>
-                {expanded && <Sources entries={entries} total={{ nutrient, amount, known, of }} idPrefix={`${idPrefix}-${nutrient.key}`} />}
+                {expanded && <Sources entries={entries} total={{ nutrient, amount, known, of, supplements }} idPrefix={`${idPrefix}-${nutrient.key}`} />}
               </View>;
             })}
           </View>;
@@ -56,19 +57,21 @@ export function Micronutrients({ totals, entries, goals, idPrefix }: { totals: r
   </Card>;
 }
 
-function Sources({ entries, total: { nutrient, amount }, idPrefix }: { entries: readonly LoggedMicros[]; total: MicroTotal; idPrefix: string }) {
+function Sources({ entries, total: { nutrient, amount, supplements = 0 }, idPrefix }: { entries: readonly LoggedMicros[]; total: MicroTotal; idPrefix: string }) {
   const t = useTheme(); const { foods, unknown } = microSources(entries, nutrient.key);
+  // Shares are of the whole total, so supplements need their own line for them to add up.
+  const sources = [...foods.map((food, index) => ({ key: food.foodId, name: food.name, amount: food.amount, testID: `${idPrefix}-source-${index}` })), ...(supplements > 0 ? [{ key: 'supplements', name: 'Supplements', amount: supplements, testID: `${idPrefix}-source-supplements` }] : [])];
   return <View testID={`${idPrefix}-sources`} style={[styles.sources, { borderLeftColor: t.border }]}>
-    {foods.length > 0 && <Text style={[styles.sourceHead, { color: t.secondary }]}>Share of the day’s total</Text>}
-    {foods.map((food, index) => {
-      const share = formatShare(food.amount, amount);
-      return <View key={food.foodId} accessible accessibilityLabel={`${food.name}, ${formatMicro(food.amount)} ${nutrient.unit}, ${share} of the total`} style={styles.source}>
-        <Text style={[styles.sourceName, { color: t.text }]} numberOfLines={2}>{food.name}</Text>
-        <Text testID={`${idPrefix}-source-${index}`} style={[styles.sourceAmount, { color: t.text }]}>{formatMicro(food.amount)} {nutrient.unit}</Text>
+    {sources.length > 0 && <Text style={[styles.sourceHead, { color: t.secondary }]}>Share of the day’s total</Text>}
+    {sources.map(({ key, name, amount: part, testID }) => {
+      const share = formatShare(part, amount);
+      return <View key={key} accessible accessibilityLabel={`${name}, ${formatMicro(part)} ${nutrient.unit}, ${share} of the total`} style={styles.source}>
+        <Text style={[styles.sourceName, { color: t.text }]} numberOfLines={2}>{name}</Text>
+        <Text testID={testID} style={[styles.sourceAmount, { color: t.text }]}>{formatMicro(part)} {nutrient.unit}</Text>
         <Text style={[styles.sourceShare, { color: t.secondary }]}>{share}</Text>
       </View>;
     })}
-    {foods.length === 0 && <Text style={[styles.note, { color: t.secondary }]}>None of the foods with data contain any.</Text>}
+    {sources.length === 0 && <Text style={[styles.note, { color: t.secondary }]}>None of the foods with data contain any.</Text>}
     {unknown.length > 0 && <Text testID={`${idPrefix}-unknown`} style={[styles.unknown, { color: t.secondary }]}>No data: {unknown.join(', ')}</Text>}
   </View>;
 }

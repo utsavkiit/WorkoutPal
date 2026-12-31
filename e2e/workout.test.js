@@ -534,6 +534,53 @@ describe('Local workout persistence', () => {
     await expect(element(by.id('food-calorie-left'))).not.toExist();
   });
 
+  it('adds a supplement once, counts it every day after restart, then changes and stops it', async () => {
+    await element(by.id('tab-food')).tap();
+    await waitFor(element(by.id('open-regimen'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(250, 'down');
+    await element(by.id('open-regimen')).tap();
+    await visible(element(by.id('regimen-empty')));
+    await element(by.id('add-regimen')).tap();
+    await visible(element(by.id('regimen-name')));
+    await element(by.id('save-regimen')).tap();
+    await visible(element(by.id('regimen-error')));
+    await element(by.id('regimen-name')).replaceText('Zinc');
+    await element(by.id('regimen-amount')).replaceText('15');
+    await waitFor(element(by.id('regimen-use-dose'))).toBeVisible().whileElement(by.id('regimen-form')).scroll(250, 'down');
+    await element(by.id('regimen-use-dose')).tap();
+    await element(by.id('regimen-nutrients-toggle')).tap();
+    await waitFor(element(by.id('regimen-calories'))).toBeVisible().whileElement(by.id('regimen-form')).scroll(150, 'down');
+    await element(by.id('regimen-calories')).replaceText('10');
+    await element(by.id('save-regimen')).tap();
+    await visible(element(by.id('regimen-Zinc')));
+
+    await device.terminateApp();
+    await launch();
+    await expect(element(by.id('today-calories'))).toHaveText('10');
+    await element(by.id('tab-food')).tap();
+    await visible(element(by.id('food-micros-toggle')));
+    await expect(element(by.id('food-total-calories'))).toHaveText('10 kcal');
+    await element(by.id('food-micros-toggle')).tap();
+    await visible(element(by.id('food-micros-zincMg')));
+    await expect(element(by.id('food-micros-zincMg'))).toHaveText('15 mg');
+    await element(by.id('food-micros-zincMg-row')).tap();
+    await visible(element(by.id('food-micros-zincMg-source-supplements')));
+    await element(by.id('food-micros-zincMg-row')).tap();
+    await waitFor(element(by.id('food-supplement-Zinc'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(250, 'down');
+
+    await waitFor(element(by.id('open-regimen'))).toBeVisible().whileElement(by.id('food-scroll')).scroll(250, 'down');
+    await element(by.id('open-regimen')).tap();
+    await element(by.id('regimen-Zinc')).tap();
+    await visible(element(by.id('regimen-amount')));
+    await element(by.id('regimen-amount')).replaceText('30');
+    await element(by.id('save-regimen')).tap();
+    await visible(element(by.text('30 mg, every day')));
+    await element(by.id('regimen-Zinc')).tap();
+    await waitFor(element(by.id('stop-regimen'))).toBeVisible().whileElement(by.id('regimen-form')).scroll(250, 'down');
+    await element(by.id('stop-regimen')).tap();
+    await element(by.id('stop-regimen')).tap();
+    await visible(element(by.id('regimen-empty')));
+  });
+
   it('collapses and expands one meal at a time without changing the totals', async () => {
     const logBanana = async meal => {
       await waitFor(element(by.id(`add-food-${meal}`))).toBeVisible().whileElement(by.id('food-scroll')).scroll(120, 'down');
