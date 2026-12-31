@@ -65,6 +65,7 @@ export default function ProgressScreen() {
             <Card style={styles.rows}>
               <ListRow first testID="open-coach" label="Open Coach" title="Weekly review" detail={review ?? "Reviews and routine recommendations"} onPress={() => router.push("/coach")} />
               <ListRow testID="view-all-insights" label="Open insights" title="Insights" detail={insight?.headline ?? "What your training record shows"} onPress={() => router.push("/insights")} />
+              <ListRow testID="open-regimen-progress" title="Medications and supplements" detail="What you take, and when it changed" onPress={() => router.push("/regimen")} />
             </Card>
             <Text style={[styles.section, { color: t.text }]}>{mobility.length ? "Sessions" : "Workouts"}</Text>
             {mobility.length > 0 && <View style={styles.filters}>{FILTERS.map((name) => (

@@ -34,6 +34,17 @@ Progress → Weekly review has a **Daily nutrition goals** card (also shown on e
 - When a goal stopped applying is derived, not stored. In Supabase, query `user_goal_periods`, which adds `valid_to` (exclusive; null is current) and `superseded_by`.
 - `domain` also allows `strength`, but nothing writes it yet. Training goals still live in `coaching_profiles`.
 
+## Medications and supplements
+
+The Food tab has a **Supplements** section after the meals, filled in with whatever is scheduled that day, and a separate **Medications** row that opens the full list (also on Progress). Each item is added once with a dose and a frequency, then assumed taken until it is changed or stopped. There is no daily logging and no reminder.
+
+- Frequency is every day, certain weekdays, every few days (counted from the day it was added, or restarted), or as needed, with times a day for all but the last.
+- Supplements can list the calories, macros and nutrients in one dose. They count toward the daily totals on Food and Today on scheduled days up to today. As-needed items and medications never count. A supplement also logged as a food would count twice.
+- Tapping a nutrient lists the foods it came from, with supplements as one line, so the shares add up.
+- When the name is a single tracked vitamin or mineral, the form offers to use the dose as the nutrient amount.
+- Items live in `user_regimen` (`src/data/regimenStore.ts`), **temporal and append-only** like goals. A change can be backdated, but not to before the item's previous change. Past days keep the version they had.
+- In Supabase, query `user_regimen_periods`. The current list is `valid_to is null and active`. `nutrients` uses the food log's column names.
+
 ## USDA catalog
 
 - Source: USDA FoodData Central **SR Legacy** (public domain / CC0), about 7,300 foods after dropping baby foods, Alaska Native foods and commodity entries.

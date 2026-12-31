@@ -3,9 +3,10 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { getNutritionGoals, listFoodLog } from '../data/database';
-import { FoodLogEntry, MEAL_LABELS, defaultMeal, formatKcal, localDayKey, totalMacros } from '../nutrition/food';
+import { getNutritionGoals, listFoodLog, listRegimen } from '../data/database';
+import { FoodLogEntry, MEAL_LABELS, ZERO_MACROS, defaultMeal, formatKcal, localDayKey, totalMacros } from '../nutrition/food';
 import { NutritionGoals } from '../nutrition/goals';
+import { supplementMacros } from '../regimen/regimen';
 import { useTheme } from '../theme';
 import { display } from '../typography';
 import { CalorieGoal } from './CalorieGoal';
@@ -18,12 +19,13 @@ export function TodayFood() {
   const t = useTheme(); const router = useRouter(); const { revision } = useApp();
   const [entries, setEntries] = useState<FoodLogEntry[]>([]);
   const [goals, setGoals] = useState<NutritionGoals | null>(null);
+  const [supplements, setSupplements] = useState(ZERO_MACROS);
   useEffect(() => {
     let alive = true;
-    Promise.all([listFoodLog(localDayKey()), getNutritionGoals(localDayKey())]).then(([items, next]) => { if (alive) { setEntries(items); setGoals(next); } }).catch((error: unknown) => console.warn('[today] food failed:', error));
+    Promise.all([listFoodLog(localDayKey()), getNutritionGoals(localDayKey()), listRegimen()]).then(([items, next, regimen]) => { if (alive) { setEntries(items); setGoals(next); setSupplements(supplementMacros(regimen, localDayKey())); } }).catch((error: unknown) => console.warn('[today] food failed:', error));
     return () => { alive = false; };
   }, [revision]);
-  const total = totalMacros(entries); const meal = defaultMeal();
+  const total = totalMacros([...entries, supplements]); const meal = defaultMeal();
   return <Card style={styles.card}>
     <Pressable testID="today-food" accessibilityRole="button" accessibilityLabel={`Open food. ${formatKcal(total.calories)} calories today`} onPress={() => router.push('/food')} style={styles.head}>
       <Text testID="today-calories" style={[styles.kcal, { color: t.text }]}>{formatKcal(total.calories)}</Text>
@@ -31,7 +33,7 @@ export function TodayFood() {
       <Ionicons name="chevron-forward" size={20} color={t.secondary} />
     </Pressable>
     {goals?.calories != null && <CalorieGoal idPrefix="today" calories={total.calories} goal={goals.calories} />}
-    {entries.length > 0 && <MacroRow total={total} goals={goals} />}
+    {(entries.length > 0 || Object.values(supplements).some(amount => amount > 0)) && <MacroRow total={total} goals={goals} />}
     <PrimaryButton kind="secondary" testID="today-add-food" title={meal === 'snack' ? 'Add a snack' : `Add ${MEAL_LABELS[meal].toLowerCase()}`} onPress={() => router.push({ pathname: '/food/add', params: { day: localDayKey(), meal } })} />
   </Card>;
 }
