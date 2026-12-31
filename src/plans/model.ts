@@ -1,4 +1,5 @@
 import type { ExerciseType, Routine, WeightUnit, WorkoutSession } from "../types";
+import type { PlannedMove } from "../mobility/model";
 import { validTarget } from "./coaching";
 
 /** What the coach wants from each working set. `weight` is null for bodyweight
@@ -21,6 +22,10 @@ export interface PlanDay {
   exercises: PlanExercise[];
   rationale: string;
   evidenceWorkoutIds: string[];
+  /** Absent in most plans; the app then picks moves for the day's exercises. A
+   * list the app cannot show is ignored, so it never hides the plan itself. */
+  warmUp?: PlannedMove[];
+  coolDown?: PlannedMove[];
 }
 export interface TrainingPlan {
   version: 1;

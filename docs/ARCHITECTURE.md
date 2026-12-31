@@ -92,6 +92,12 @@ Weekly plans are written to Supabase `mobility_plans` by an outside agent (Utsav
 
 A session in progress is one row in SQLite `mobility_run`, rewritten after each step and never synced. Saving writes `mobility_sessions` and its outbox item in one transaction. `moves` holds the planned dose, `completedSets` and each completed hold or set. Deleting sets `deleted_at`. On pull the newer `updated_at` wins, and a pending local change is kept. Mobility never creates a `workout_sessions` row, so weekly training attendance and coaching metrics are unaffected. The in-app coach does not read mobility. Validate with `supabase/tests/mobility.sql` (rollback-only).
 
+### Warm-ups and cool-downs
+
+Every workout has a warm-up and a cool-down made of moves from the mobility catalog. `src/training/warmUp.ts` picks up to four of each: drills before lifting and holds after, matched to the muscle groups of the workout's exercises in order. A plan day may carry its own `warmUp` and `coolDown`, written by an outside agent, and each replaces the picked list. The app ignores a list it cannot show and picks one instead, so it never hides the plan. The Supabase trigger `validate_training_plan_moves` refuses such a list when it is written. `coach-plan` does not write these fields.
+
+While a workout is in progress, SQLite `workout_moves` holds only the ticked moves, so changing exercises updates the rest of the list and never loses a tick. Finishing stores the whole list, with a null `completedAt` for a skipped move. It travels with the workout snapshot to `workout_sessions.moves`, and a pull replaces the local copy. It never affects sets, attendance or coaching metrics. **The migration must be live before the app that sends this column**, or every workout upload fails until it is. Validate with `supabase/tests/workout_warm_ups.sql` (rollback-only).
+
 `coach-plan` generates a whole-plan proposal from a bounded snapshot of current
 goals, preferences, catalog, recent completed workouts (including this week),
 consented check-ins and memories, prior feedback, and the current plan. It checks

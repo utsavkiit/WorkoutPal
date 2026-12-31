@@ -2,27 +2,35 @@ import React, { useEffect, useState } from "react";
 import { Alert, View } from "react-native";
 import { Text } from "./Text";
 import { useRouter } from "expo-router";
-import { getTrainingProgress, linkSessionToPlanDay, startPlanDay } from "../data/database";
+import { getPlanMoves, getTrainingProgress, linkSessionToPlanDay, startPlanDay } from "../data/database";
 import { isPlanDaySession, PlanProgress } from "../plans/model";
 import { useApp } from "../context/AppContext";
 import { useTheme } from "../theme";
+import { findMove } from "../mobility/catalog";
+import type { PlannedMove } from "../mobility/model";
+import type { RecommendedMoves } from "../training/warmUp";
 import { targetLabel } from "../training/recommendation";
 import { weekPlates } from "../plans/weekBar";
 import { WeekBar } from "./WeekBar";
 import { Card, PrimaryButton } from "./ui";
+
+const moveNames = (moves: PlannedMove[]) => moves.map((move) => findMove(move.moveId)?.name).join(", ");
 
 export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
   const { revision, refresh, activeWorkout } = useApp();
   const t = useTheme();
   const router = useRouter();
   const [progress, setProgress] = useState<PlanProgress | null>(null);
+  const [moves, setMoves] = useState<Record<string, RecommendedMoves>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
     getTrainingProgress()
-      .then((p) => {
+      .then(async (p) => {
+        const around = p ? await getPlanMoves(p.plan) : {};
         if (alive) {
+          setMoves(around);
           setProgress(p);
           setError("");
         }
@@ -138,11 +146,21 @@ export function WeeklyPlan({ compact = false }: { compact?: boolean }) {
             >
               {status}
             </Text>
+            {moves[day.id] && (
+              <Text testID={`plan-day-${index + 1}-warm-up`} style={{ color: t.secondary }}>
+                Warm-up: {moveNames(moves[day.id].warmUp)}
+              </Text>
+            )}
             {day.exercises.map((e) => (
               <Text key={e.exerciseId} style={{ color: t.text }}>
                 {e.name} · {e.setCount} sets{targetLabel(e.target)}
               </Text>
             ))}
+            {moves[day.id] && (
+              <Text testID={`plan-day-${index + 1}-cool-down`} style={{ color: t.secondary }}>
+                Cool-down: {moveNames(moves[day.id].coolDown)}
+              </Text>
+            )}
             <PrimaryButton
               testID={`start-plan-day-${index + 1}`}
               kind={active || (!activeWorkout && day.id === nextDayId) ? "primary" : "secondary"}

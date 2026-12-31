@@ -33,6 +33,14 @@ export interface MobilitySession {
 const within = (value: unknown, min: number, max: number) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
 const text = (value: unknown, max: number) => typeof value === 'string' && !!value.trim() && value.length <= max;
 
+/** Why the app cannot show a planned move, or null when it can. */
+export function plannedMoveError(move: PlannedMove): string | null {
+  const known = findMove(move?.moveId);
+  if (!known) return `Unknown move: ${move?.moveId}.`;
+  if (!within(move.sets, 1, 10)) return `${known.name} needs 1 to 10 sets.`;
+  if (known.kind === 'hold' ? !within(move.seconds, 5, 600) || move.reps != null : !within(move.reps, 1, 100) || move.seconds != null) return `${known.name} needs ${known.kind === 'hold' ? 'seconds from 5 to 600' : 'reps from 1 to 100'}.`;
+  return null;
+}
 /** Why the app cannot show a plan, or null when it can. Mirrors `public.validate_mobility_plan` in Supabase. */
 export function mobilityPlanError(value: unknown): string | null {
   const plan = value as MobilityPlan;
@@ -44,10 +52,8 @@ export function mobilityPlanError(value: unknown): string | null {
   for (const session of plan.sessions) {
     if (!text(session?.id, 100) || !text(session.name, 100) || !Array.isArray(session.moves) || !within(session.moves.length, 1, 15)) return 'Each session needs a name and 1 to 15 moves.';
     for (const move of session.moves) {
-      const known = findMove(move?.moveId);
-      if (!known) return `Unknown move: ${move?.moveId}.`;
-      if (!within(move.sets, 1, 10)) return `${known.name} needs 1 to 10 sets.`;
-      if (known.kind === 'hold' ? !within(move.seconds, 5, 600) || move.reps != null : !within(move.reps, 1, 100) || move.seconds != null) return `${known.name} needs ${known.kind === 'hold' ? 'seconds from 5 to 600' : 'reps from 1 to 100'}.`;
+      const error = plannedMoveError(move);
+      if (error) return error;
     }
   }
   return null;

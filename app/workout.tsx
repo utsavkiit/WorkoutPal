@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { ExercisePicker } from "../src/components/ExercisePicker";
 import { ExerciseProgress } from "../src/components/ExerciseProgress";
 import { Stepper } from "../src/components/Stepper";
+import { WorkoutMovesCard } from "../src/components/WorkoutMoves";
 import { Card, EmptyState, FullScreen, PrimaryButton } from "../src/components/ui";
 import {
   addExerciseToWorkout,
@@ -13,6 +14,7 @@ import {
   discardWorkout,
   finishWorkout,
   getActiveWorkout,
+  getWorkoutMoves,
   getWorkoutTargets,
   listExerciseHistory,
   moveWorkoutExercise,
@@ -367,6 +369,7 @@ export default function ActiveWorkout() {
   const [picker, setPicker] = useState(false);
   const [stamp, setStamp] = useState(0);
   const [history, setHistory] = useState<Record<string, ExerciseSession[]>>({});
+  const [moves, setMoves] = useState<Awaited<ReturnType<typeof getWorkoutMoves>> | null>(null);
   const [targets, setTargets] = useState<Record<string, SetTarget>>({});
   useEffect(() => {
     let alive = true;
@@ -385,7 +388,14 @@ export default function ActiveWorkout() {
           return {};
         },
       );
+      const around = next && await getWorkoutMoves(next.id).catch(
+        (error: unknown) => {
+          console.warn("[workout] warm-up and cool-down failed:", error);
+          return null;
+        },
+      );
       if (!alive) return;
+      setMoves(around);
       setHistory(past);
       setTargets(planned);
       setWorkout(next);
@@ -479,8 +489,19 @@ export default function ActiveWorkout() {
         <FlatList
           data={workout.exercises}
           keyExtractor={(e) => e.id}
+          testID="workout-scroll"
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            moves && (
+              <WorkoutMovesCard
+                sessionId={workout.id}
+                section="warmUp"
+                moves={moves.warmUp}
+                planned={moves.planned.warmUp}
+              />
+            )
+          }
           ListEmptyComponent={
             <EmptyState
               icon="＋"
@@ -507,6 +528,14 @@ export default function ActiveWorkout() {
                 kind="secondary"
                 onPress={() => setPicker(true)}
               />
+              {moves && (
+                <WorkoutMovesCard
+                  sessionId={workout.id}
+                  section="coolDown"
+                  moves={moves.coolDown}
+                  planned={moves.planned.coolDown}
+                />
+              )}
               <PrimaryButton
                 testID="finish-workout-footer"
                 title="Finish workout"

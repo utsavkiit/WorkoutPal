@@ -26,7 +26,7 @@ test('every move has a unique id, a cue and a picture inside its frame', () => {
 });
 
 test('Supabase offers exactly the moves the app can draw', () => {
-  const sql = readFileSync('supabase/migrations/20261228201158_mobility.sql', 'utf8');
+  const sql = ['20261228201158_mobility', '20261228210000_workout_warm_ups'].map((name) => readFileSync(`supabase/migrations/${name}.sql`, 'utf8')).join('\n');
   const rows = [...sql.matchAll(/^ {2}\('([a-z-]+)', '((?:[^']|'')+)', '[^']+', '(hold|reps)', (true|false), '((?:[^']|'')+)'\)[,;]$/gm)].map(([, id, name, kind, side, cue]) => [id, name.replace(/''/g, "'"), kind, side === 'true', cue.replace(/''/g, "'")]);
   assert.deepEqual(rows, MOBILITY_MOVES.map(({ id, name, kind, eachSide, cue }) => [id, name, kind, eachSide, cue]));
 });
