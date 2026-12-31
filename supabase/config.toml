@@ -363,12 +363,12 @@ enabled = false
 
 # OAuth server configuration
 [auth.oauth_server]
-# Enable OAuth server functionality
-enabled = false
-# Path for OAuth consent flow UI
-authorization_url_path = "/oauth/consent"
-# Allow dynamic client registration
-allow_dynamic_registration = false
+# Enable OAuth server functionality (the food connector signs people in through it)
+enabled = true
+# Path for OAuth consent flow UI, added to site_url. The page is web/connect.
+authorization_url_path = "/connect/"
+# Allow dynamic client registration, which is how Claude introduces itself
+allow_dynamic_registration = true
 
 [edge_runtime]
 enabled = true
@@ -452,3 +452,10 @@ entrypoint = "./functions/coach-plan/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/food-brands/index.ts"
+
+[functions.food-connector]
+enabled = true
+# Claude's first request has no token and must reach the function to learn where to sign in.
+# The function checks every token itself.
+verify_jwt = false
+entrypoint = "./functions/food-connector/index.ts"

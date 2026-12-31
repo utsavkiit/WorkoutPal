@@ -67,6 +67,10 @@ supabase functions deploy food-brands --project-ref aafxbjevyxrpgyxikxrg
 
 Until it is deployed, brand search shows an error with a retry; everything else works.
 
+## Logging from Claude
+
+A person can also read and edit their own log from Claude. See `docs/FOOD_CONNECTOR.md`.
+
 ## Data
 
 - SQLite first: `foods`, `food_log_entries`, `food_catalog_state` (`src/data/foodStore.ts`). Columns added after the first release go through `upgradeFoodSchema`, which runs at launch and keeps existing rows.

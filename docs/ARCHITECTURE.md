@@ -256,6 +256,7 @@ name under each plate from the full day name, so nothing extra is stored.
 | Goals | Daily nutrition goals set in the weekly review; temporal, append-only rows synced to Supabase | `src/nutrition/goals.ts`, `src/data/goalStore.ts`, `app/coach/nutrition.tsx` |
 | Medications and supplements | What the user takes, assumed taken as set; temporal, append-only rows synced to Supabase | `src/regimen/regimen.ts`, `src/data/regimenStore.ts`, `app/regimen/` |
 | Brand lookup | Signed-in proxy to USDA FoodData Central Branded data; holds `FDC_API_KEY` server-side and stores nothing | `src/services/foodBrands.ts`, `supabase/functions/food-brands/` |
+| Food connector | MCP server that lets a signed-in person read and edit their own food log from Claude; sign-in page on GitHub Pages | `supabase/functions/food-connector/`, `web/connect/` |
 | Coach UI | Chat composer, history, retry, feedback, New chat, memories, candidates, summaries, and open threads | `src/components/CoachChat.tsx`, `app/coach/memories.tsx` |
 | Chat orchestration | Starts turns, reads local context, invokes functions, validates replies, triggers consolidation | `src/services/coachChat.ts` |
 | Request contract | Session selection, message trimming, consent-based context compaction, retrieval, request-size fitting, response validation | `src/coaching/chat.ts` |
@@ -285,6 +286,10 @@ network step: the app sends the search text to `food-brands`, which checks for a
 signed-in user, calls USDA with the server-only `FDC_API_KEY`, and returns
 normalized foods. A food is written to SQLite when the user picks it. Failures
 show a retry and never block saved foods. See `docs/FOOD_LOGGING.md`.
+
+### Food connector
+
+`food-connector` is an MCP server for Claude. Supabase Auth is its OAuth 2.1 server: Claude discovers it from the function's 401 response, registers dynamically, and sends the person to the static page in `web/connect` to sign in and approve. The function runs with `verify_jwt = false` because discovery has no token, asks Auth to resolve every token to a user, and queries Postgres with that token, so owner RLS applies; it holds no service-role key. Its writes are ordinary `food_log_entries` rows with client-style timestamps, so the stale-replay guard and the app's next sync treat them like another device. An OAuth token has the same database rights as an app session. See `docs/FOOD_CONNECTOR.md`.
 
 ## Live chat turn
 

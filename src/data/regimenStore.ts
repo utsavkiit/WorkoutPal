@@ -1,7 +1,9 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { isDayKey } from '../nutrition/food';
-import { MICRONUTRIENTS, microsFromColumns } from '../nutrition/micros';
-import { Frequency, MACRO_FIELDS, RegimenDetails, RegimenKind, RegimenVersion, cleanRegimen, compareVersions, regimenErrors, sameRegimen } from '../regimen/regimen';
+import { MICRONUTRIENTS } from '../nutrition/micros';
+import { MACRO_FIELDS, RegimenDetails, RegimenVersion, UserRegimenRow, cleanRegimen, compareVersions, regimenErrors, sameRegimen, toRegimenVersion } from '../regimen/regimen';
+
+export type { UserRegimenRow };
 
 type DB = Pick<SQLiteDatabase, 'runAsync' | 'getAllAsync' | 'getFirstAsync'>;
 
@@ -22,23 +24,10 @@ CREATE TABLE IF NOT EXISTS user_regimen (
 CREATE INDEX IF NOT EXISTS user_regimen_item ON user_regimen(item_id, valid_from, created_at);
 `;
 
-/** The synced shape. SQLite keeps weekdays and nutrients as JSON text and active as 0 or 1. */
-export interface UserRegimenRow {
-  id: string; owner_id: string | null; item_id: string; kind: RegimenKind; name: string; dose_amount: number; dose_unit: string;
-  frequency: Frequency; times_per_day: number; weekdays: number[]; interval_days: number | null; interval_from: string | null;
-  note: string | null; /** Per dose, keyed by the food log's nutrient columns. */ nutrients: Record<string, number>;
-  active: boolean; valid_from: string; created_at: string;
-}
 type LocalRow = Omit<UserRegimenRow, 'weekdays' | 'nutrients' | 'active'> & { weekdays: string; nutrients: string; active: number };
 const COLUMNS = ['id', 'owner_id', 'item_id', 'kind', 'name', 'dose_amount', 'dose_unit', 'frequency', 'times_per_day', 'weekdays', 'interval_days', 'interval_from', 'note', 'nutrients', 'active', 'valid_from', 'created_at'] as const;
 
 const fromLocal = (row: LocalRow): UserRegimenRow => ({ ...row, weekdays: JSON.parse(row.weekdays), nutrients: JSON.parse(row.nutrients), active: !!row.active });
-const toVersion = (row: UserRegimenRow): RegimenVersion => ({
-  id: row.id, itemId: row.item_id, kind: row.kind, name: row.name, doseAmount: row.dose_amount, doseUnit: row.dose_unit, frequency: row.frequency, timesPerDay: row.times_per_day,
-  weekdays: row.weekdays, intervalDays: row.interval_days, intervalFrom: row.interval_from, note: row.note, nutrients: microsFromColumns(row.nutrients),
-  macros: Object.fromEntries(MACRO_FIELDS.flatMap(({ key, column }) => (typeof row.nutrients[column] === 'number' ? [[key, row.nutrients[column]]] : []))), active: row.active, validFrom: row.valid_from, createdAt: row.created_at,
-});
-
 async function insert(db: DB, row: UserRegimenRow): Promise<void> {
   const local: LocalRow = { ...row, weekdays: JSON.stringify(row.weekdays), nutrients: JSON.stringify(row.nutrients), active: row.active ? 1 : 0 };
   await db.runAsync(`INSERT INTO user_regimen (${COLUMNS.join(',')}) VALUES (${COLUMNS.map(() => '?').join(',')}) ON CONFLICT(id) DO NOTHING`, ...COLUMNS.map(column => local[column]));
@@ -47,7 +36,7 @@ async function insert(db: DB, row: UserRegimenRow): Promise<void> {
 /** Every version of every item. A signed-in user never sees another account's list. */
 export async function listRegimenVersions(db: DB, ownerId: string | null): Promise<RegimenVersion[]> {
   const rows = await db.getAllAsync<LocalRow>(`SELECT ${COLUMNS.join(',')} FROM user_regimen WHERE owner_id IS NULL OR ? IS NULL OR owner_id=? ORDER BY valid_from, created_at, id`, ownerId, ownerId);
-  return rows.map(row => toVersion(fromLocal(row)));
+  return rows.map(row => toRegimenVersion(fromLocal(row)));
 }
 
 export interface RegimenChange extends RegimenDetails { /** Null adds a new item. */ itemId: string | null; active: boolean; /** The day the change applies from. */ from: string }

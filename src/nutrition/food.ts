@@ -1,5 +1,5 @@
 // Pure food-logging domain rules. No I/O so they can be unit tested directly.
-import { Micros, cleanMicros, microErrors } from './micros';
+import { Micros, cleanMicros, microErrors } from './micros.ts';
 
 export type FoodSource = 'usda' | 'custom' | 'branded';
 export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack';

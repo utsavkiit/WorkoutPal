@@ -1,6 +1,6 @@
 // Daily nutrition goals: what the totals on the Food tab are measured against. Pure, so it can be unit tested directly.
-import { Macros } from './food';
-import { MICRONUTRIENTS, MicroNutrient, Micros, cleanMicros, microErrors, microsFromColumns } from './micros';
+import { Macros } from './food.ts';
+import { MICRONUTRIENTS, MicroNutrient, Micros, cleanMicros, microErrors, microsFromColumns } from './micros.ts';
 
 /** The goals in force on one day. Each applies daily until a newer goal supersedes it, so past days keep theirs. */
 export interface NutritionGoals {
