@@ -8,12 +8,13 @@ import { Micronutrients } from '../../src/components/Micronutrients';
 import { Text } from '../../src/components/Text';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, PrimaryButton, Screen, ScreenTitle } from '../../src/components/ui';
+import { Card, ListRow, PrimaryButton, Screen, ScreenTitle } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
-import { deleteFoodEntry, getNutritionGoals, listFoodLog, rateFoodEntry, undoDeleteFoodEntry } from '../../src/data/database';
-import { CONFIDENCES, CONFIDENCE_LABELS, Confidence, FoodLogEntry, MEALS, MEAL_LABELS, Meal, dayLabel, defaultMeal, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
+import { deleteFoodEntry, getNutritionGoals, listFoodLog, listRegimen, rateFoodEntry, undoDeleteFoodEntry } from '../../src/data/database';
+import { CONFIDENCES, CONFIDENCE_LABELS, Confidence, FoodLogEntry, MEALS, MEAL_LABELS, Meal, ZERO_MACROS, dayLabel, defaultMeal, formatKcal, formatMacro, formatQuantity, localDayKey, shiftDay, totalMacros } from '../../src/nutrition/food';
 import { NutritionGoals } from '../../src/nutrition/goals';
 import { totalMicros } from '../../src/nutrition/micros';
+import { RegimenVersion, formatDose, regimenOn, supplementMacros, supplementMicros, supplementsOn } from '../../src/regimen/regimen';
 import { useTheme } from '../../src/theme';
 
 export default function FoodScreen() {
@@ -21,6 +22,7 @@ export default function FoodScreen() {
   const [day, setDay] = useState(localDayKey());
   const [entries, setEntries] = useState<FoodLogEntry[]>([]);
   const [goals, setGoals] = useState<NutritionGoals | null>(null);
+  const [regimen, setRegimen] = useState<RegimenVersion[]>([]);
   const [undo, setUndo] = useState<FoodLogEntry | null>(null);
   const [collapsed, setCollapsed] = useState<readonly Meal[]>([]);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -28,7 +30,7 @@ export default function FoodScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([listFoodLog(day), getNutritionGoals(day)]).then(([items, next]) => { if (!cancelled) { setEntries(items); setGoals(next); } }).catch(console.warn);
+    Promise.all([listFoodLog(day), getNutritionGoals(day), listRegimen()]).then(([items, next, versions]) => { if (!cancelled) { setEntries(items); setGoals(next); setRegimen(versions); } }).catch(console.warn);
     return () => { cancelled = true; };
   }, [day, revision]);
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
@@ -45,7 +47,12 @@ export default function FoodScreen() {
 
   const toggleMeal = (meal: Meal) => setCollapsed(current => current.includes(meal) ? current.filter(m => m !== meal) : [...current, meal]);
 
-  const total = totalMacros(entries);
+  // Supplements are assumed taken, but not on days that have not come yet.
+  const extra = day <= today ? supplementMacros(regimen, day) : ZERO_MACROS; const total = totalMacros([...entries, extra]);
+  const micros = totalMicros(entries, day <= today ? supplementMicros(regimen, day) : {});
+  const taking = regimenOn(regimen, day).filter(item => item.active);
+  const supplements = taking.filter(item => item.kind === 'supplement'); const medications = taking.filter(item => item.kind === 'medication');
+  const filled = day <= today ? supplementsOn(regimen, day) : [];
   return <Screen>
     <ScrollView testID="food-scroll" contentContainerStyle={styles.content}>
       <ScreenTitle testID="screen-food-title" title="Food" />
@@ -59,7 +66,7 @@ export default function FoodScreen() {
         {goals?.calories != null && <View style={styles.goal}><CalorieGoal idPrefix="food" calories={total.calories} goal={goals.calories} /></View>}
         <View style={styles.macros}><MacroRow idPrefix="food-total-" total={total} goals={goals} /></View>
       </Card>
-      {entries.length > 0 && <Micronutrients idPrefix="food-micros" totals={totalMicros(entries)} entries={entries} goals={goals?.micros} />}
+      {(entries.length > 0 || micros.length > 0) && <Micronutrients idPrefix="food-micros" totals={micros} entries={entries} goals={goals?.micros} />}
       <PrimaryButton testID="add-food" title="Add food" onPress={() => add(defaultMeal())} />
       {MEALS.map(meal => {
         const items = entries.filter(e => e.meal === meal); const sub = totalMacros(items);
@@ -88,6 +95,14 @@ export default function FoodScreen() {
           </Card>)}
         </View>;
       })}
+      <View style={styles.meal}>
+        <View style={styles.mealHeader}>
+          <View style={{ flex: 1 }}><Text style={[styles.mealTitle, { color: t.text }]}>Supplements</Text><Text testID="food-supplements-status" style={[styles.mealSub, { color: t.secondary }]}>{filled.length ? `Filled in for you${extra.calories > 0 ? ` · ${formatKcal(extra.calories)} kcal` : ''}` : !supplements.length ? 'Add once and they fill in every day' : day > today ? 'Fills in when the day comes' : 'None scheduled'}</Text></View>
+          <Pressable testID="add-supplement" accessibilityRole="button" accessibilityLabel="Add a supplement" onPress={() => router.push('/regimen/new')} style={[styles.dayButton, { backgroundColor: t.elevated }]}><Ionicons name="add" size={26} color={t.text} /></Pressable>
+        </View>
+        {filled.length > 0 && <Card style={styles.regimen}>{filled.map((item, index) => <ListRow key={item.itemId} first={index === 0} testID={`food-supplement-${item.name}`} label={`Edit ${item.name}`} title={item.name} detail={item.timesPerDay === 1 ? formatDose(item) : `${formatDose(item)}, ${item.timesPerDay} times`} onPress={() => router.push(`/regimen/${item.itemId}`)} />)}</Card>}
+      </View>
+      <Card style={styles.regimen}><ListRow first testID="open-regimen" title="Medications" detail={medications.length ? medications.map(item => item.name).join(', ') : 'Keep a list of what you take'} onPress={() => router.push('/regimen')} /></Card>
     </ScrollView>
     {undo && <View style={[styles.toast, { backgroundColor: t.surface, borderColor: t.border }]}>
       <Text style={{ color: t.text, flex: 1 }} numberOfLines={1}>Removed {undo.foodName}</Text>
@@ -106,6 +121,7 @@ const styles = StyleSheet.create({
   kcalUnit: { fontSize: 18, fontWeight: '700' },
   goal: { marginTop: 10 },
   macros: { marginTop: 14 },
+  regimen: { paddingVertical: 0 },
   meal: { gap: 8, marginTop: 6 },
   mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   mealToggle: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
